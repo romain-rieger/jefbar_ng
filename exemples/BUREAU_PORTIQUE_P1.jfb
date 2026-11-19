@@ -1,0 +1,215 @@
+{
+  "format": "jefbar-ng",
+  "version": 1,
+  "model": {
+    "name": "BUREAU_PORTIQUE_P1",
+    "units": {
+      "force": "N",
+      "length": "mm"
+    },
+    "materials": [
+      {
+        "name": "ACIER",
+        "e": 200000.0,
+        "nu": 0.3,
+        "gamma": 0.000079
+      }
+    ],
+    "sections": [
+      {
+        "name": "SECTION",
+        "area": 200.0,
+        "j2": 1067.0,
+        "j3": 10417.0,
+        "it": 4267.0,
+        "material": 0,
+        "fibres": null
+      }
+    ],
+    "nodes": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      },
+      {
+        "x": 0.0,
+        "y": 450.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "x": 300.0,
+        "y": 450.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "x": 600.0,
+        "y": 450.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "x": 600.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      }
+    ],
+    "beams": [
+      {
+        "a": 0,
+        "b": 1,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "loads": {
+      "nodal": [
+        {
+          "node": 2,
+          "values": [
+            0.0,
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "distributed": []
+    }
+  },
+  "self_weight": "Ignore",
+  "threshold": 1e-9,
+  "buckling_modes": 6,
+  "buckling_subdivisions": 8
+}

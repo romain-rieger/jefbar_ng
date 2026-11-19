@@ -1,0 +1,161 @@
+{
+  "format": "jefbar-ng",
+  "version": 1,
+  "model": {
+    "name": "poutre_continue",
+    "units": {
+      "force": "kN",
+      "length": "m"
+    },
+    "materials": [
+      {
+        "name": "ACIER",
+        "e": 210000000.0,
+        "nu": 0.3,
+        "gamma": 78.5
+      }
+    ],
+    "sections": [
+      {
+        "name": "IPE300",
+        "area": 0.00538,
+        "j2": 0.00008356,
+        "j3": 6.04e-6,
+        "it": 2.01e-7,
+        "material": 0,
+        "fibres": {
+          "x2_min": -0.15,
+          "x2_max": 0.15,
+          "x3_min": -0.075,
+          "x3_max": 0.075
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      },
+      {
+        "x": 4.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          0.0,
+          0.0,
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "x": 10.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          0.0,
+          0.0,
+          null,
+          null,
+          null
+        ]
+      }
+    ],
+    "beams": [
+      {
+        "a": 0,
+        "b": 1,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "loads": {
+      "nodal": [],
+      "distributed": [
+        {
+          "beam": 0,
+          "start": [
+            0.0,
+            -15.0,
+            0.0
+          ],
+          "end": [
+            0.0,
+            -15.0,
+            0.0
+          ]
+        },
+        {
+          "beam": 1,
+          "start": [
+            0.0,
+            -15.0,
+            0.0
+          ],
+          "end": [
+            0.0,
+            -15.0,
+            0.0
+          ]
+        }
+      ]
+    }
+  },
+  "self_weight": "Ignore",
+  "threshold": 1e-9,
+  "buckling_modes": 6,
+  "buckling_subdivisions": 8
+}

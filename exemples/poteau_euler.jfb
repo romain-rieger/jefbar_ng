@@ -1,0 +1,109 @@
+{
+  "format": "jefbar-ng",
+  "version": 1,
+  "model": {
+    "name": "poteau_euler",
+    "units": {
+      "force": "N",
+      "length": "mm"
+    },
+    "materials": [
+      {
+        "name": "ACIER",
+        "e": 200000.0,
+        "nu": 0.3,
+        "gamma": 0.000078
+      }
+    ],
+    "sections": [
+      {
+        "name": "RECT_10x30",
+        "area": 300.0,
+        "j2": 2500.0,
+        "j3": 22500.0,
+        "it": 7902.16049382716,
+        "material": 0,
+        "fibres": {
+          "x2_min": -5.0,
+          "x2_max": 5.0,
+          "x3_min": -15.0,
+          "x3_max": 15.0
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          null,
+          0.0,
+          null
+        ]
+      },
+      {
+        "x": 0.0,
+        "y": 1000.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          null,
+          0.0,
+          null,
+          null,
+          null
+        ]
+      }
+    ],
+    "beams": [
+      {
+        "a": 0,
+        "b": 1,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "loads": {
+      "nodal": [
+        {
+          "node": 1,
+          "values": [
+            0.0,
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "distributed": []
+    }
+  },
+  "self_weight": "Ignore",
+  "threshold": 1e-9,
+  "buckling_modes": 6,
+  "buckling_subdivisions": 8
+}

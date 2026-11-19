@@ -1,0 +1,10 @@
+# Fichiers de compilation Rust (≈ 1 Go)
+target/
+target-win/
+# Exécutables compilés : à joindre aux « Releases » GitLab plutôt qu'au dépôt
+bin/
+# Divers
+_a_supprimer/
+macos/derniere-construction.log
+.DS_Store
+Thumbs.db

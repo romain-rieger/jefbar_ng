@@ -1,0 +1,109 @@
+{
+  "format": "jefbar-ng",
+  "version": 1,
+  "model": {
+    "name": "console",
+    "units": {
+      "force": "N",
+      "length": "mm"
+    },
+    "materials": [
+      {
+        "name": "ACIER",
+        "e": 200000.0,
+        "nu": 0.3,
+        "gamma": 0.000078
+      }
+    ],
+    "sections": [
+      {
+        "name": "RECT_20x40",
+        "area": 800.0,
+        "j2": 106666.66666666667,
+        "j3": 26666.666666666668,
+        "it": 73241.66666666666,
+        "material": 0,
+        "fibres": {
+          "x2_min": -20.0,
+          "x2_max": 20.0,
+          "x3_min": -10.0,
+          "x3_max": 10.0
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "x": 1000.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    ],
+    "beams": [
+      {
+        "a": 0,
+        "b": 1,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "loads": {
+      "nodal": [
+        {
+          "node": 1,
+          "values": [
+            0.0,
+            -100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "distributed": []
+    }
+  },
+  "self_weight": "Ignore",
+  "threshold": 1e-9,
+  "buckling_modes": 6,
+  "buckling_subdivisions": 8
+}
