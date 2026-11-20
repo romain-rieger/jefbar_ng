@@ -1,11 +1,58 @@
-# JEFBAR NG
+# JEFBAR NG – calcul de portiques 3D et instabilités (TP GMtc2)
 
-Calcul de structures à poutres droites en 3D par la méthode des déplacements. C'est une réécriture moderne de **JEFBAR 09** (Delphi 2006, ENTPE / École Centrale de Lyon), utilisée dans le TP GMtc2 « RdM et instabilités ».
+Calcul de structures à poutres droites en 3D par la méthode des déplacements. C'est une réécriture de **JEFBAR 09** (Delphi 2006, ENTPE / École Centrale de Lyon), utilisée dans le TP GMtc2 « RdM et instabilités ». Trois analyses, lancées par un seul bouton **Calculer** (F5) après le choix du cas de poids propre :
 
-- **Exécutables** : `bin/JEFBAR_NG.exe` pour Windows 10/11 64 bits, portable (pas d'installation, pas de droits administrateur) ; `bin/JEFBAR NG.app` pour macOS 11 ou plus récent.
-- Dans le dépôt Git, le dossier `bin/` n'est pas versionné : les exécutables sont joints aux *Releases* du projet GitLab, ou se régénèrent (voir [COMPILATION.md](COMPILATION.md)).
-- **Notice d'utilisation** : [NOTICE.md](NOTICE.md).
-- **Compilation** : [COMPILATION.md](COMPILATION.md).
+- **Statique** : déplacements, réactions, **efforts intérieurs** (N, T2, T3, Mt, Mf2, Mf3), déformée (partie « hyperstaticité d'un portique ») ;
+- **Instabilité** : charges critiques et modes de **flambement** et de **déversement**, critère statique (partie « instabilités élastiques ») ;
+- **Dynamique** : fréquences et modes propres à vide, puis sous une fraction de la charge critique, et courbe f(P) qui relie vibrations et instabilité (critère dynamique).
+
+Les exemples intégrés reprennent les 4 essais du TP instabilités, et une page *Théorie* rappelle le formalisme.
+
+Le logiciel ne calcule **pas les contraintes** : les étudiants les déduisent des efforts intérieurs.
+
+- **Notice d'utilisation et théorie** : [NOTICE.md](NOTICE.md).
+- **Exécutables** : `dist\JEFBAR_NG.exe` (Windows 10/11 64 bits, portable, sans installation ni droits administrateur) et `dist/JEFBAR_NG.app` (macOS 11 ou plus récent). Le dossier `dist/` n'est pas versionné : les exécutables sont joints aux *Releases* du projet GitLab, ou se régénèrent comme ci-dessous.
+
+## Windows : compiler l'exe et le déployer
+
+Le script **`build_exe.bat`** a la même organisation et les mêmes numéros d'options que celui d'Instab et d'Extensometrie, mais il installe Rust au lieu de Python.
+
+1. Sur un PC Windows **connecté à internet** : télécharger l'archive du dépôt GitLab, la décompresser, puis double-cliquer sur `build_exe.bat`.
+2. **Au premier lancement**, le script installe Rust **dans le dossier** (sous-dossiers `outils\rustup` et `outils\cargo`), sans rien toucher d'autre sur le PC. Il utilise la chaîne GNU autonome, qui ne demande ni Visual Studio ni droits administrateur.
+3. Choisir **3** dans le menu. Les tests automatiques passent d'abord ; si l'un échoue, la compilation est annulée. La première compilation prend plusieurs minutes (téléchargement des bibliothèques). Le script produit `dist\JEFBAR_NG.exe`.
+4. Copier `dist\JEFBAR_NG.exe` seul sur les postes de TP : Rust et internet y sont inutiles.
+
+| Option | Rôle |
+|---|---|
+| 1 | Lancer l'application sans produire l'exe |
+| 3 | Compiler l'exe : `dist\JEFBAR_NG.exe` |
+| 5 | Tests automatiques |
+| 7 | Réinstaller Rust |
+
+Les options 2, 4 et 6 d'Instab (simulation, exe en dossier, modules NI) n'ont pas d'équivalent ici.
+
+Si la compilation échoue avec la chaîne GNU (bibliothèque C manquante, par exemple), installer Rust de façon classique avec `rustup-init.exe` (<https://rustup.rs>, chaîne `stable-x86_64-pc-windows-msvc` et Visual Studio Build Tools, « Développement Desktop en C++ »), puis dans PowerShell : `cargo build --release -p jefbar-gui`. L'exe est alors dans `target\release\`.
+
+## Sur Mac : application et tests
+
+- `bash lancer_mac.command`, ou double-clic dans le Finder : construit `dist/JEFBAR_NG.app` puis la lance. Le premier lancement installe Rust (rustup, dans `~/.cargo`) et, s'ils manquent, les outils Apple (`xcode-select --install`). Les fichiers de compilation vont dans `~/Library/Caches/jefbar-ng-build`.
+- `bash lancer_mac.command --tests` : tests automatiques.
+- `bash lancer_mac.command --universel` : application universelle (Apple Silicon + Intel), à copier sur n'importe quel Mac.
+- Le journal de la dernière construction est `dist/construction_mac.log`.
+
+Sans signature Apple Developer, au premier lancement sur un autre Mac : clic droit sur l'app, *Ouvrir*, puis confirmer. Ou bien, dans le Terminal : `xattr -dr com.apple.quarantine dist/JEFBAR_NG.app`.
+
+## Linux : compilation croisée de l'exe Windows
+
+`tools/build_exe_linux.sh` produit `dist/JEFBAR_NG.exe` depuis Linux (prérequis en tête du script : MinGW et la cible `x86_64-pc-windows-gnu`).
+
+## Options de l'exécutable
+
+| Option | Effet |
+|---|---|
+| `JEFBAR_NG.exe fichier.jfb` (ou `.STR`) | ouvre le fichier au démarrage |
+| `JEFBAR_NG.exe --opengl` | rendu OpenGL au lieu de Direct3D 12 / Vulkan (équivalent : variable `JEFBAR_RENDERER=opengl`) |
+| `JEFBAR_NG.exe --exporter-exemples DOSSIER` | écrit les exemples intégrés au format `.jfb`, puis quitte |
 
 ## Ce que fait le logiciel
 
@@ -17,12 +64,15 @@ Calcul de structures à poutres droites en 3D par la méthode des déplacements.
 | Charges nodales, charges réparties linéaires, poids propre (3 cas) | ✔ | ✔ |
 | Limites | 50 nœuds, 100 poutres | aucune limite fixe (calcul dense, ~1 000 nœuds en quelques secondes) |
 | Convention des efforts intérieurs | action amont → aval, N > 0 en compression | **convention actuelle du cours** : action aval → amont, N > 0 en traction |
-| Contraintes normales σ11 = N/S − Mf3·x2/J2 + Mf2·x3/J3 | — | ✔ (section la plus sollicitée, parts de N et de M) |
-| Flambement linéaire (charges critiques, modes) | — | ✔ |
-| Vue 3D interactive (rotation, zoom, sélection, infobulles) | axonométrie fixe | ✔ |
-| Interface | fiches Windows XP | interface moderne : thèmes clair et sombre, barre de navigation, barres d'outils flottantes, inspecteur |
+| Contraintes | — | — (à déduire des efforts par les étudiants) |
+| Flambement (charges critiques, modes) | — | ✔ |
+| Déversement (flexion-torsion par les moments) | — | ✔ |
+| Vibrations libres (matrice de masse cohérente) | — | ✔ |
+| Vibrations sous charge, courbe f(P) | — | ✔ |
+| Nature des modes (flexion, flexion-torsion, torsion) | — | ✔ (répartition de l'énergie de déformation) |
+| Exemples du TP instabilités, page Théorie | — | ✔ |
 | Diagrammes N, T, M | problèmes plans uniquement | 3D, valeurs aux extrémités et extrema |
-| Annuler / rétablir, calcul automatique | — | ✔ |
+| Vue 3D interactive, annuler / rétablir, calcul automatique | — | ✔ |
 | Fichiers | binaires `.STR/.FOR/.RES` | projet JSON lisible `.jfb` ; **import des `.STR/.FOR` de JEFBAR 09** |
 | Exports | impression | rapport `.txt`, tableaux `.csv`, image `.png` / `.svg` |
 
@@ -30,50 +80,90 @@ Calcul de structures à poutres droites en 3D par la méthode des déplacements.
 
 ```
 JEFBAR_NG/
-├── bin/JEFBAR_NG.exe           exécutable Windows (64 bits)
-├── bin/JEFBAR NG.app           application macOS (construite par macos/build-macos.sh)
-├── macos/build-macos.sh        construction de l'application macOS
+├── build_exe.bat               Windows : installe Rust dans outils\, lance, compile dist\JEFBAR_NG.exe, tests
+├── lancer_mac.command          Mac : construit et lance dist/JEFBAR_NG.app, tests
+├── README.md                   ce fichier
+├── NOTICE.md                   notice d'utilisation et théorie
 ├── exemples/                   structures prêtes à ouvrir (.jfb), dont CONFIGURATION_TP
-├── NOTICE.md                   guide d'utilisation
-├── COMPILATION.md              compiler sur Windows (ou par compilation croisée)
-├── Cargo.toml                  espace de travail Rust
+├── captures/                   copies d'écran
+├── tools/                      compilation croisée Linux, icône, préparation des polices
+├── Cargo.toml                  espace de travail Rust (version de l'application)
 ├── crates/jefbar-core/         moteur de calcul (bibliothèque, sans interface)
 │   ├── src/model.rs            données : nœuds, poutres, sections, liaisons, charges
 │   ├── src/frame.rs            repères locaux
-│   ├── src/element.rs          matrices élémentaires 12×12, charges équivalentes, K_G, condensation
+│   ├── src/element.rs          matrices 12×12 : rigidité, masse, K_G (quadrature de Gauss), condensation
 │   ├── src/linalg.rs           Cholesky avec détection des mécanismes
 │   ├── src/analysis.rs         assemblage, résolution, réactions, efforts intérieurs, déformée
-│   ├── src/stress.rs           contraintes normales
-│   ├── src/buckling.rs         flambement linéaire
+│   ├── src/modal.rs            modèle subdivisé, assemblage, valeurs propres, énergie et nature des modes
+│   ├── src/buckling.rs         instabilité : flambement et déversement (K + λ·K_G)
+│   ├── src/dynamics.rs         vibrations à vide et sous charge, courbe f(P)
 │   ├── src/edit.rs             suppression / discrétisation avec renumérotation
 │   ├── src/io/                 import JEFBAR 09, projet JSON, rapport et CSV
-│   └── tests/                  tests (cas analytiques et non-régression JEFBAR 09)
+│   └── tests/                  tests (cas analytiques, non-régression JEFBAR 09, défauts corrigés)
 ├── crates/jefbar-gui/          interface graphique (egui 0.31, polices Inter et JetBrains Mono, icônes Phosphor)
-└── tools/                      génération de l'icône, préparation des polices
+│   ├── src/shell.rs            en-tête, navigation, panneaux
+│   ├── src/editor.rs           panneaux de saisie et de résultats (statique, instabilité, dynamique)
+│   ├── src/theory.rs           page Théorie
+│   ├── src/jobs.rs             calculs en arrière-plan
+│   └── src/view3d.rs           vue 3D, modes animés et nervures de torsion
+└── dist/, build/, outils/      produits par les scripts, non versionnés
 ```
+
+Pour le développement : `cargo run -p jefbar-gui` (interface ; `JEFBAR_PANNEAU=instabilite|dynamique|theorie|rapport` ouvre ce panneau et lance l'analyse au démarrage, `JEFBAR_THEME=sombre` force le thème sombre, pour les copies d'écran), `cargo test --workspace` (tests), `cargo run -p jefbar-core --example rapport -- STRUCTURE.STR` (rapport texte d'un fichier JEFBAR 09), `cargo run -p jefbar-core --example convertir -- *.STR` (conversion `.STR` → `.jfb`). Version minimale de Rust : 1.85.
 
 ## Vérification
 
-Le moteur a été développé en TDD : 46 tests pour le moteur et 8 pour l'interface (`cargo test --workspace`). Ils couvrent :
+Le moteur est développé en TDD : 65 tests pour le moteur et 11 pour l'interface (`cargo test --workspace`, ou option 5). Ils couvrent :
 
 - **Console** : flèche PL³/3EJ, rotation, réactions, efforts ; torsion CL/GI ; traction NL/ES.
 - **Poutre sur appuis simples** sous charge uniforme : 5qL⁴/384EJ, qL²/8, extremum de Mf3 à mi-travée.
 - **Poutre bi-encastrée** sous charge triangulaire : moments qL²/30 et qL²/20.
 - **Charge axiale répartie**, **déplacement imposé** (tassement), **rotule interne** entre deux consoles.
 - **Mécanismes** : détection et message d'erreur.
-- **Poids propre** dans ses trois cas.
-- **Équilibre global** d'un portique 3D quelconque.
+- **Poids propre** dans ses trois cas ; **équilibre global** d'un portique 3D quelconque.
 - **Invariance par discrétisation** : la solution reste exacte.
 - **Non-régression** : le portique `CONFIGURATION_TP` redonne les déplacements, réactions et efforts du rapport de JEFBAR 09 à 4 chiffres près, efforts intérieurs au signe près (changement de convention).
-- **Contraintes** : rectangle 6PL/bh², section la plus sollicitée du TP (question d).
 - **Flambement** : les quatre cas d'Euler (π²EJ/L², π²EJ/4L², 20,19 EJ/L², 4π²EJ/L², à moins de 0,03 %), mode en demi-sinusoïde, portique à nœuds déplaçables, rotules par ddl internes.
+- **Déversement** d'une lame : moment uniforme sur appuis à fourche (π/L)√(EJz GJt) et extrémités bloquées (2π/L)√(EJz GJt), charge centrée 16,94 √(EJz GJt)/L², console de Prandtl–Michell 4,013 √(EJz GJt)/L² ; indépendance au signe de la charge ; pas d'instabilité en traction pure.
+- **Vibrations** : masses de corps rigide de la matrice de masse, fréquences de la poutre bi-articulée dans les deux plans, g selon l'unité de longueur, erreurs (pas de masse, unité inconnue, charge au-delà de la critique).
+- **Dynamique sous charge** : f² = f0² (1 − P/P_cr) pour le poteau bi-articulé ; f² ≈ f0² (1 − (M/M_cr)²) pour le déversement.
+- **Exemples du TP** : les 4 essais instabilités redonnent les forces critiques de l'énoncé (589, 282, 129 et 449 N).
 - **Fichiers** : import des binaires JEFBAR 09, aller-retour JSON, rapport, CSV.
+- **Défauts corrigés en 1.1.0** (`tests/regressions.rs`) : voir ci-dessous.
+
+## Historique
+
+**1.2.0 (20/11/2026)**
+- **Déversement** : rigidité géométrique complète, avec le couplage flexion latérale – torsion par les moments fléchissants, intégrée par quadrature de Gauss. Le flambement par flexion est inchangé.
+- **Vibrations** (matrice de masse cohérente, ρ = ρg/g) et **vibrations sous charge** (courbe f(P), modes sous une fraction de P_cr) : lien entre critère statique et critère dynamique de stabilité.
+- Nature de chaque mode (flexion, flexion-torsion, torsion, axial) d'après la répartition de son énergie de déformation.
+- Interface : un seul bouton **Calculer** (F5), précédé du cas de poids propre, avec un menu ▾ qui fixe les analyses lancées (statique toujours, instabilité, dynamique) et leurs réglages ; trois panneaux de résultats en lecture seule (*Statique*, *Instabilité*, *Dynamique*) avec une pastille d'état (à jour, périmé, échec) ; page *Théorie* ; boutons homogènes ; même icône pour une analyse dans le menu, la navigation et la vue ; modes animés avec nervures de torsion ; passage automatique en vue 3D pour un mode hors plan.
+- Exemples des 4 essais du TP instabilités ; menu *Exemples* classé par partie du TP.
+- Rapport : sections instabilité, vibrations à vide et vibrations sous charge.
+- La vue suit le panneau de résultats : déformée en statique, mode fixe en instabilité, modes animés en dynamique.
+- Symboles : nœud rigide = point plein ; rond creux réservé aux articulations (appuis libres en rotation, ddl internes libérés, affichés sur la poutre) ; liaisons non standard affichées en clair (« libre : UY WZ ») au lieu d'un code.
+- 32 sous-éléments par poutre par défaut (au lieu de 8) : la torsion, interpolée linéairement, converge en 1/n². Les fichiers `.jfb` existants gardent leur réglage.
+- Correction : en traction pure, des résidus d'arrondi positifs pouvaient être pris pour des valeurs propres ; le seuil est maintenant rapporté à la plus grande valeur propre en valeur absolue.
+
+**1.1.0 (20/11/2026)**
+- Calcul des contraintes supprimé (moteur, interface, rapport) : le logiciel ne donne que les efforts. Les anciens fichiers `.jfb` (champ « fibres ») s'ouvrent toujours ; le champ est ignoré.
+- Corrections, chacune couverte par un test écrit avant la correction :
+  - extremum des moments en travée sous charge quasi uniforme : formule des racines numériquement instable (extremum mal placé, voire absent) ;
+  - déformée des modes de flambement des poutres à ddl internes : tracée avec la rotation des nœuds au lieu de celle des extrémités libérées ;
+  - données non finies (NaN, infini) acceptées sans message ;
+  - `.FOR` de JEFBAR 09 non trouvé quand la casse de son extension diffère de celle du `.STR` ;
+  - indicateur « Équilibre global à vérifier » affiché à tort sous charges réparties seules ;
+  - plantage du rapport sur une valeur non finie ; tableau vide des extrema en travée.
+- Noms des fichiers alignés sur Instab et Extensometrie : `build_exe.bat`, `lancer_mac.command`, exécutables dans `dist/` (anciennement `bin/`, `build-windows.sh`, `macos/build-macos.sh`, « Construire l'application Mac.command », `COMPILATION.md`).
+
+**1.0.0** : première version.
 
 ## Limites connues
 
 - **Format des ddl internes de JEFBAR 09** : il est déduit de la taille des enregistrements mais n'a pas pu être vérifié, faute de fichier `.FOR` qui en contienne. Après l'import d'une structure avec articulations internes, contrôlez la colonne « ddl int. ».
-- **Flambement** : par flexion seulement. Pas de déversement, ni de flambement par torsion ou flexion-torsion. Matériau élastique et structure parfaite.
-- **Contraintes** : évaluées aux coins du rectangle des fibres extrêmes. Valeur exacte pour les sections rectangulaires, en I, en H ou en caisson ; majorant pour une section circulaire.
+- **Instabilité** : section bisymétrique (centre de torsion en G), gauchissement libre (sections pleines, lames), charges appliquées au centre de gravité. L'effet de la hauteur du point d'application sur le déversement n'est pas représenté, et le couplage par le moment de torsion (instabilité de Greenhill) est négligé. Matériau élastique, structure parfaite, charges conservatives (pas de flottement).
+- **Vibrations** : inertie de rotation des sections négligée en flexion ; pas d'amortissement ; masses ponctuelles non prévues (ajouter une poutre ou augmenter ρg).
+- **Icône de l'exe Windows** : avec la chaîne GNU de `build_exe.bat`, l'icône du fichier `.exe` n'est intégrée que si `windres` est disponible (la fenêtre a toujours son icône).
 
 ## Licences tierces
 

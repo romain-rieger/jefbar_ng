@@ -4,6 +4,11 @@
 *.sh      text eol=lf
 *.command text eol=lf
 *.jfb     text eol=lf
+*.bat     text eol=crlf
 *.png     binary
 *.ttf     binary
 *.ico     binary
+*.icns    binary
+*.STR     binary
+*.FOR     binary
+*.RES     binary

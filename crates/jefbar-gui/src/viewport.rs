@@ -11,7 +11,6 @@ use jefbar_core::analysis::InternalForces;
 use jefbar_core::edit;
 use jefbar_core::io::report::fmt;
 use jefbar_core::model::*;
-use jefbar_core::stress;
 
 fn gradient(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
     let mut mesh = egui::Mesh::default();
@@ -200,14 +199,36 @@ fn info_text(app: &App, painter: &egui::Painter, rect: Rect, th: &Theme) {
             _ => {}
         }
     }
-    if let (Layer::Mode, Some(b)) = (app.disp.layer, app.buckling()) {
-        if let Some(md) = b.modes.get(app.disp.mode) {
-            info.push(format!("Mode {} · λ = {}  (charge critique = λ × chargement)", app.disp.mode + 1, fmt4(md.factor)));
-        }
+    if let Some(t) = mode_caption(app) {
+        info.push(t);
     }
     for (k, t) in info.iter().enumerate() {
         let pos = rect.left_top() + egui::vec2(16.0, 62.0 + 20.0 * k as f32);
         painter.text(pos, Align2::LEFT_TOP, t, egui::FontId::proportional(12.5), th.muted);
+    }
+}
+
+/// Légende du mode affiché.
+pub fn mode_caption(app: &App) -> Option<String> {
+    let k = app.disp.mode_index();
+    match app.disp.layer {
+        Layer::Instab => app.buckling().and_then(|b| b.modes.get(k)).map(|md| {
+            format!("{}  Instabilité, mode {} ({}) · λ = {}  — charge critique = λ × chargement", ic::WAVE_SINE, k + 1, md.kind().label(), fmt4(md.value))
+        }),
+        Layer::Vibration => app.vibrations().and_then(|v| v.modes.get(k)).map(|md| {
+            format!("{}  Vibration à vide, mode {} ({}) · f = {} Hz", ic::WAVEFORM, k + 1, md.kind().label(), fmt4(md.value))
+        }),
+        Layer::VibLoaded => app.coupling().and_then(|c| c.loaded.modes.get(k).map(|md| (c, md))).map(|(c, md)| {
+            format!(
+                "{}  Vibration sous P = {:.2} P_cr, mode {} ({}) · f = {} Hz",
+                ic::CHART_LINE_DOWN,
+                c.fraction,
+                k + 1,
+                md.kind().label(),
+                fmt4(md.value)
+            )
+        }),
+        _ => None,
     }
 }
 
@@ -241,9 +262,6 @@ fn tooltip(app: &App, painter: &egui::Painter, resp: &egui::Response, rect: Rect
                 t += &format!("\ns = {} {}", fmt4(s), model.units.length);
                 t += &format!("\nN   {:>11}   T2  {:>11}   T3  {:>11}", fmt(f.n, thr), fmt(f.t2, thr), fmt(f.t3, thr));
                 t += &format!("\nMt  {:>11}   Mf2 {:>11}   Mf3 {:>11}", fmt(f.mt, thr), fmt(f.mf2, thr), fmt(f.mf3, thr));
-                if let Some(se) = stress::section_extremes(model, r, i, s) {
-                    t += &format!("\nσ11 max {}   min {}", fmt(se.max.sigma, thr), fmt(se.min.sigma, thr));
-                }
             } else if b.a < model.nodes.len() && b.b < model.nodes.len() {
                 t += &format!("\nL = {}", fmt4(model.beam_length(i)));
             }
@@ -326,31 +344,53 @@ fn overlays(app: &mut App, ctx: &egui::Context, rect: Rect, th: &Theme) {
 
     // --- couches de résultats (bas centre)
     let has_res = app.results().is_some();
-    let has_bk = app.buckling().is_some();
-    let n_modes = app.buckling().map(|b| b.modes.len()).unwrap_or(0);
-    let has_fibres = app.project.model.sections.iter().any(|s| s.fibres.is_some());
+    let loaded_fraction = app.coupling().map(|c| c.fraction).unwrap_or(app.project.load_fraction);
+    let n_vib = app.vibrations().map(|v| v.modes.len()).unwrap_or(0);
+    let n_loaded = app.coupling().map(|c| c.loaded.modes.len()).unwrap_or(0);
+    let values: Vec<String> = match app.disp.layer {
+        Layer::Instab => app.buckling().map(|b| b.modes.iter().map(|m| format!("λ = {}", fmt4(m.value))).collect()),
+        Layer::Vibration => app.vibrations().map(|v| v.modes.iter().map(|m| format!("{} Hz", fmt4(m.value))).collect()),
+        Layer::VibLoaded => app.coupling().map(|c| c.loaded.modes.iter().map(|m| format!("{} Hz", fmt4(m.value))).collect()),
+        _ => None,
+    }
+    .unwrap_or_default();
+    // la barre du bas ne propose que ce qui correspond au panneau de résultats (couche courante)
     overlay(ctx, "ov_results", Align2::CENTER_BOTTOM, rect.center_bottom() + egui::vec2(0.0, -m), th, |ui| {
         let d = &mut app.disp;
-        let mut opts: Vec<(Layer, &str, &str)> = vec![
-            (Layer::Structure, "Structure", "Géométrie seule"),
-            (Layer::Deformee, "Déformée", "Déformée amplifiée"),
-            (Layer::N, "N", "Effort normal"),
-            (Layer::T2, "T2", "Effort tranchant selon x2"),
-            (Layer::T3, "T3", "Effort tranchant selon x3"),
-            (Layer::Mt, "Mt", "Moment de torsion"),
-            (Layer::Mf2, "Mf2", "Moment fléchissant (plan x1,x3)"),
-            (Layer::Mf3, "Mf3", "Moment fléchissant (plan x1,x2)"),
-        ];
-        if has_fibres {
-            opts.push((Layer::Sigma, "σ11", "Contrainte normale maximale dans la section"));
+        match d.layer {
+            Layer::Instab => {
+                ui.label(RichText::new(format!("{}  Instabilité", ic::WAVE_SINE)).font(theme::medium(12.5)).color(th.accent));
+            }
+            Layer::Vibration | Layer::VibLoaded => {
+                let (lv, ll) = (format!("{}  Vibration à vide", ic::WAVEFORM), format!("{}  Sous P = {:.2} P_cr", ic::WAVEFORM, loaded_fraction));
+                let mut opts: Vec<(Layer, &str, &str)> = vec![(Layer::Vibration, &lv, "Modes de vibration de la structure non chargée")];
+                if n_loaded > 0 {
+                    opts.push((Layer::VibLoaded, &ll, "Modes de vibration de la structure chargée"));
+                }
+                ui::segmented(ui, &mut d.layer, &opts, n_vib > 0);
+            }
+            _ => {
+                ui::segmented(
+                    ui,
+                    &mut d.layer,
+                    &[(Layer::Structure, "Structure", "Géométrie seule"), (Layer::Deformee, "Déformée", "Déformée statique amplifiée")],
+                    has_res,
+                );
+                ui::segmented(
+                    ui,
+                    &mut d.layer,
+                    &[
+                        (Layer::N, "N", "Effort normal"),
+                        (Layer::T2, "T2", "Effort tranchant selon x2"),
+                        (Layer::T3, "T3", "Effort tranchant selon x3"),
+                        (Layer::Mt, "Mt", "Moment de torsion"),
+                        (Layer::Mf2, "Mf2", "Moment fléchissant (plan x1,x3)"),
+                        (Layer::Mf3, "Mf3", "Moment fléchissant (plan x1,x2)"),
+                    ],
+                    has_res,
+                );
+            }
         }
-        if has_bk {
-            opts.push((Layer::Mode, "Flambement", "Mode de flambement"));
-        }
-        if !has_res && d.layer != Layer::Structure && d.layer != Layer::Mode {
-            // conserve le choix, simplement grisé
-        }
-        ui::segmented(ui, &mut d.layer, &opts, has_res);
         match d.layer {
             Layer::Deformee if has_res => {
                 ui.add(egui::Slider::new(&mut d.deform_mult, 0.05..=20.0).logarithmic(true).show_value(false)).on_hover_text("Amplification");
@@ -361,16 +401,32 @@ fn overlays(app: &mut App, ctx: &egui::Context, rect: Rect, th: &Theme) {
                     d.values = !d.values;
                 }
             }
-            Layer::Mode if has_bk => {
-                egui::ComboBox::from_id_salt("mode").width(70.0).selected_text(format!("mode {}", d.mode + 1)).show_ui(ui, |ui| {
-                    for k in 0..n_modes {
-                        ui.selectable_value(&mut d.mode, k, format!("mode {}", k + 1));
-                    }
-                });
+            l if l.is_mode() => {
+                if values.is_empty() {
+                    ui.label(RichText::new("pas encore calculé : Calculer (F5)").size(12.0).color(th.muted));
+                    return;
+                }
+                let k = d.mode_index_mut();
+                if *k >= values.len() {
+                    *k = 0;
+                }
+                egui::ComboBox::from_id_salt("mode")
+                    .width(150.0)
+                    .selected_text(format!("Mode {} · {}", *k + 1, values[*k]))
+                    .show_ui(ui, |ui| {
+                        for (j, v) in values.iter().enumerate() {
+                            ui.selectable_value(k, j, format!("Mode {} · {v}", j + 1));
+                        }
+                    });
                 ui.add(egui::Slider::new(&mut d.mode_amp, 0.1..=4.0).logarithmic(true).show_value(false)).on_hover_text("Amplitude");
-                let icon = if d.animate { ic::PAUSE } else { ic::PLAY };
-                if ui::icon_toggle(ui, icon, d.animate, "Animer").clicked() {
-                    d.animate = !d.animate;
+                if ui::icon_toggle(ui, ic::ARROWS_CLOCKWISE, d.ribs, "Montrer la rotation de torsion des sections").clicked() {
+                    d.ribs = !d.ribs;
+                }
+                if l != Layer::Instab {
+                    let icon = if d.animate { ic::PAUSE } else { ic::PLAY };
+                    if ui::icon_toggle(ui, icon, d.animate, "Animer la vibration").clicked() {
+                        d.animate = !d.animate;
+                    }
                 }
             }
             _ => {}
@@ -580,16 +636,6 @@ fn inspector(app: &mut App, ui: &mut egui::Ui) {
                 forces_grid(ui, &b.internal(app.probe_s), thr);
                 for e in b.span_extrema() {
                     hint(ui, &format!("extremum de {} : {} à s = {}", if e.component == 4 { "Mf2" } else { "Mf3" }, fmt(e.value, thr), fmt4(e.s)));
-                }
-                if let Some(r) = app.results() {
-                    let m = &app.project.model;
-                    if let Some(se) = stress::section_extremes(m, r, i, app.probe_s) {
-                        ui::subtitle(ui, "Contrainte normale σ11");
-                        ui.label(format!("en s : max {}  ·  min {}", fmt(se.max.sigma, thr), fmt(se.min.sigma, thr)));
-                        if let Some(bs) = stress::beam_extremes(m, r, i, 100) {
-                            hint(ui, &format!("sur la poutre : max {} (s = {}) · min {} (s = {})", fmt(bs.max.sigma, thr), fmt4(bs.max.s), fmt(bs.min.sigma, thr), fmt4(bs.min.s)));
-                        }
-                    }
                 }
             }
         }

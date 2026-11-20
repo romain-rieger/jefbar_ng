@@ -144,17 +144,7 @@ impl BeamState {
         // dMf3/ds = Fa2 + Q2(s) ; dMf2/ds = -(Fa3 + Q3(s))
         for (comp, k) in [(4usize, 2usize), (5, 1)] {
             let (c0, c1, c2) = (fa[k], self.q_start[k], (self.q_end[k] - self.q_start[k]) / (2.0 * l));
-            let mut roots = Vec::new();
-            if c2.abs() > 1e-300 {
-                let disc = c1 * c1 - 4.0 * c2 * c0;
-                if disc >= 0.0 {
-                    let sq = disc.sqrt();
-                    roots.push((-c1 + sq) / (2.0 * c2));
-                    roots.push((-c1 - sq) / (2.0 * c2));
-                }
-            } else if c1.abs() > 1e-300 {
-                roots.push(-c0 / c1);
-            }
+            let roots = quadratic_roots(c2, c1, c0);
             for s in roots {
                 if s > 1e-9 * l && s < l * (1.0 - 1e-9) {
                     let v = self.internal(s).get(comp);
@@ -164,6 +154,21 @@ impl BeamState {
         }
         out
     }
+}
+
+/// Racines réelles de a·s² + b·s + c = 0, par la forme numériquement stable
+/// q = −(b + sgn(b)·√Δ)/2, s1 = q/a, s2 = c/q : pas d'annulation catastrophique quand a ≪ b
+/// (charge quasi uniforme), et le cas a = 0 redonne la racine du premier degré.
+fn quadratic_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
+    let disc = b * b - 4.0 * a * c;
+    if a == 0.0 || disc < 0.0 {
+        return if a == 0.0 && b != 0.0 { vec![-c / b] } else { vec![] };
+    }
+    let q = -0.5 * (b + b.signum() * disc.sqrt());
+    if q == 0.0 {
+        return vec![0.0]; // b = c = 0 : racine double nulle
+    }
+    vec![q / a, c / q]
 }
 
 /// Résultats d'un calcul statique.
@@ -207,6 +212,28 @@ impl StaticResults {
             add_force(b.origin, total, couple);
         }
         (f, mo)
+    }
+}
+
+impl StaticResults {
+    /// Équilibre global satisfait : |ΣF| et |ΣM|/D (D = dimension de la structure) petits devant
+    /// la somme des intensités de toutes les forces extérieures (nodales, réparties, réactions).
+    pub fn is_balanced(&self, m: &Model) -> bool {
+        let mut scale = 0.0;
+        if self.self_weight != SelfWeight::Only {
+            scale += m.loads.nodal.iter().map(|l| frame::norm([l.values[0], l.values[1], l.values[2]])).sum::<f64>();
+        }
+        scale += self.reactions.iter().map(|r| frame::norm([r[0], r[1], r[2]])).sum::<f64>();
+        scale += self
+            .beams
+            .iter()
+            .map(|b| 0.5 * b.length * (frame::norm(b.q_start) + frame::norm(b.q_end)))
+            .sum::<f64>();
+        if scale == 0.0 {
+            return true; // aucune action : équilibre trivial
+        }
+        let (f, mo) = self.resultant_check(m);
+        frame::norm(f) <= 1e-8 * scale && frame::norm(mo) <= 1e-8 * scale * m.scale()
     }
 }
 

@@ -1,0 +1,107 @@
+{
+  "format": "jefbar-ng",
+  "version": 1,
+  "model": {
+    "name": "TP_flambement_EA",
+    "units": {
+      "force": "N",
+      "length": "mm"
+    },
+    "materials": [
+      {
+        "name": "POLYCARBONATE",
+        "e": 2300.0,
+        "nu": 0.37,
+        "gamma": 0.0000118
+      }
+    ],
+    "sections": [
+      {
+        "name": "RECT_9.70x19.65",
+        "area": 190.60499999999996,
+        "j2": 1494.5020374999995,
+        "j3": 6133.073259374999,
+        "it": 4128.092695624736,
+        "material": 0
+      }
+    ],
+    "nodes": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "x": 0.0,
+        "y": 496.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          null,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      }
+    ],
+    "beams": [
+      {
+        "a": 0,
+        "b": 1,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "loads": {
+      "nodal": [
+        {
+          "node": 1,
+          "values": [
+            0.0,
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "distributed": []
+    }
+  },
+  "self_weight": "Ignore",
+  "threshold": 1e-9,
+  "buckling_modes": 6,
+  "buckling_subdivisions": 32,
+  "vibration_modes": 6,
+  "load_fraction": 0.5,
+  "run_instability": true,
+  "run_dynamics": false
+}

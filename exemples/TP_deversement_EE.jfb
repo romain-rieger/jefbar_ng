@@ -1,0 +1,118 @@
+{
+  "format": "jefbar-ng",
+  "version": 1,
+  "model": {
+    "name": "TP_deversement_EE",
+    "units": {
+      "force": "N",
+      "length": "mm"
+    },
+    "materials": [
+      {
+        "name": "ACIER",
+        "e": 210000.0,
+        "nu": 0.28,
+        "gamma": 0.000077
+      }
+    ],
+    "sections": [
+      {
+        "name": "LAME_3x30",
+        "area": 90.0,
+        "j2": 6750.0,
+        "j3": 67.5,
+        "it": 270.0,
+        "material": 0
+      }
+    ],
+    "nodes": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      },
+      {
+        "x": 800.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      }
+    ],
+    "beams": [
+      {
+        "a": 0,
+        "b": 1,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "loads": {
+      "nodal": [
+        {
+          "node": 0,
+          "values": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            310.0
+          ]
+        },
+        {
+          "node": 1,
+          "values": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            -310.0
+          ]
+        }
+      ],
+      "distributed": []
+    }
+  },
+  "self_weight": "Ignore",
+  "threshold": 1e-9,
+  "buckling_modes": 6,
+  "buckling_subdivisions": 32,
+  "vibration_modes": 6,
+  "load_fraction": 0.5,
+  "run_instability": true,
+  "run_dynamics": false
+}

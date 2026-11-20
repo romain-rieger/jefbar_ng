@@ -10,7 +10,8 @@ dans l'espace à trois dimensions. Il reprend le principe de JEFBAR 09 (ENTPE / 
 • la solution est exacte dans le cadre de la théorie des poutres de Navier-Bernoulli : \
 discrétiser une poutre ne change pas les résultats, mais donne des valeurs aux points intermédiaires ;\n\
 • post-traitements : réactions, efforts intérieurs, déformées, moments extrêmes en travée, \
-contraintes normales, flambement linéaire.\n\n\
+instabilités (flambement, déversement), vibrations à vide et sous charge. Les contraintes ne sont pas calculées : elles se déduisent des efforts \
+intérieurs (travail demandé dans le TP).\n\n\
 Lorsqu'un nœud appartient à plusieurs poutres, l'assemblage est rigide. Pour une articulation \
 entre poutres, introduire des degrés de liberté internes dans la poutre concernée.",
     ),
@@ -31,9 +32,8 @@ Affichage ➡ Repères locaux permet de les visualiser.",
 en G du torseur des actions exercées par la partie aval (s' > s) sur la partie amont (s' < s), \
 projetés sur (x1, x2, x3) :\n\n\
     N, T2, T3   (résultante)        Mt, Mf2, Mf3   (moment)\n\n\
-La contrainte normale vaut :\n\n\
-    σ11 = N/S − Mf3·x2/J2 + Mf2·x3/J3        avec J2 = ∫x2² dS, J3 = ∫x3² dS\n\n\
-N > 0 en traction.\n\n\
+N > 0 en traction. Avec J2 = ∫x2² dS et J3 = ∫x3² dS, Mf3 est associé à la flexion \
+dans le plan (x1, x2) (rigidité E·J2) et Mf2 à la flexion dans le plan (x1, x3) (rigidité E·J3).\n\n\
 Attention : JEFBAR 09 utilisait la convention inverse (action amont ➡ aval, N > 0 en compression). \
 Tous les efforts intérieurs sont donc de signe opposé à ceux de l'ancien logiciel ; \
 déplacements et réactions sont inchangés. Correspondance des inerties : Iz (JEFBAR 09) = J2, Iy = J3, Kt = I.\n\n\
@@ -46,10 +46,7 @@ Diagrammes : N, T2 et Mt sont reportés selon x2, T3 et Mf2 selon x3, Mf3 selon 
 ρg (poids volumique, utilisé pour le poids propre). G = E / 2(1+ν).\n\n\
 Section : S (aire), J2 = ∫x2² dS (flexion Mf3, dans le plan (x1,x2)), J3 = ∫x3² dS (flexion Mf2), \
 I (inertie de torsion ; I = J2 + J3 seulement pour les sections circulaires).\n\n\
-Rectangle h × b (h selon x2) : S = bh, J2 = bh³/12, J3 = hb³/12, I ≈ βhb³ (β = 1/3 − 0,21 b/h (1 − b⁴/12h⁴), h > b).\n\n\
-Fibres extrêmes : cotes x2 min/max et x3 min/max de la section, nécessaires au calcul des contraintes. \
-Les contraintes extrêmes sont évaluées aux coins de ce rectangle : valeurs exactes pour les sections \
-rectangulaires, en I, en H ou en caisson ; majorant pour une section circulaire.",
+Rectangle h × b (h selon x2) : S = bh, J2 = bh³/12, J3 = hb³/12, I ≈ βhb³ (β = 1/3 − 0,21 b/h (1 − b⁴/12h⁴), h > b).",
     ),
     (
         "Liaisons et déplacements imposés",
@@ -81,16 +78,23 @@ Charge concentrée en travée ou charge partiellement répartie : discrétiser l
 (clic droit sur la poutre ➡ Discrétiser, ou panneau Propriétés).",
     ),
     (
-        "Flambement linéaire",
-        "Calcul ➡ Flambement (F6) résout le problème aux valeurs propres (K + λ·K_G(N))·φ = 0, \
-où N est l'effort normal du calcul statique sous le chargement courant (cas de poids propre compris).\n\n\
-λ est le coefficient critique : la charge critique vaut λ × (chargement appliqué). \
-Les modes φ sont affichés et peuvent être animés.\n\n\
-Chaque poutre est subdivisée en sous-éléments (8 par défaut) pour représenter la déformée de \
-flambement : l'erreur sur λ est de l'ordre de 0,01 % (cas d'Euler : π²EJ/L², π²EJ/4L², 20,19 EJ/L², 4π²EJ/L²).\n\n\
-Limites : flambement par flexion uniquement (pas de déversement, ni de flambement par torsion \
-ou flexion-torsion des profils minces) ; matériau élastique (pas de plasticité) ; \
-structure parfaite (pas d'imperfection).",
+        "Calcul et analyses",
+        "Le calcul se lance par un seul bouton, Calculer (F5), dans l'en-tête. Juste avant, on choisit le cas de \
+poids propre (ignoré, pris en compte, seul). Le menu ▾ du bouton indique les analyses lancées et leurs réglages :\n\n\
+• Statique (toujours) : déplacements, réactions, efforts intérieurs. Elle est aussi recalculée automatiquement \
+après chaque modification si l'option est cochée.\n\
+• Instabilité : (K + λ·K_G)·φ = 0, critère statique de bifurcation. K_G contient l'effort normal (flambement) et \
+les moments fléchissants couplés à la torsion (déversement). La charge critique vaut λ × le chargement appliqué : \
+pour la lire directement, appliquer une charge unitaire.\n\
+• Dynamique : vibrations à vide, (K − ω²·M)·φ = 0, masse issue du poids volumique ρg ; puis, s'il existe une charge \
+critique, fréquence fondamentale en fonction de P/P_cr (elle s'annule à P_cr : critère dynamique de stabilité) et \
+modes de vibration sous une fraction réglable de P_cr.\n\n\
+Dans la barre de gauche, les panneaux Statique, Instabilité et Dynamique affichent les résultats ; leur pastille \
+indique l'état : vert à jour, orange périmé (données modifiées), rouge échec. Les modes s'affichent et s'animent \
+dans la vue (barre du bas) ; les nervures montrent la rotation de torsion des sections. Chaque mode est classé \
+« flexion » (flambement) ou « flexion-torsion » (déversement) d'après la répartition de son énergie de déformation.\n\n\
+Limites : section bisymétrique, gauchissement libre, charges au centre de gravité, structure parfaite, \
+matériau élastique. Sous-éléments par poutre : 32 par défaut (erreur < 0,2 % sur le déversement).",
     ),
     (
         "Saisie, raccourcis, fichiers",
@@ -98,7 +102,7 @@ structure parfaite (pas d'imperfection).",
 Vue : glisser (bouton gauche) = rotation ; bouton droit ou Maj + glisser = déplacement ; molette = zoom ; \
 double-clic = cadrer. Clic = sélection ; clic droit = menu contextuel.\n\n\
 Raccourcis (⌘ au lieu de Ctrl sur Mac) : Ctrl+N nouveau, Ctrl+O ouvrir, Ctrl+S enregistrer, Ctrl+Z / Ctrl+Y annuler / rétablir, \
-F5 calculer, F6 flambement, Suppr supprimer la sélection, Échap désélectionner.\n\n\
+F5 calculer, Suppr supprimer la sélection, Échap désélectionner.\n\n\
 Fichiers : projet JEFBAR NG (.jfb, texte JSON). Les fichiers de JEFBAR 09 (.STR + .FOR) s'importent \
 via Fichier ➡ Ouvrir. Exports : rapport .txt, tableaux .csv, image .png ou .svg.",
     ),

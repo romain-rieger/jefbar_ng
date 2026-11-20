@@ -304,3 +304,184 @@ pub fn sc(key: &str) -> String {
 pub fn sc_redo() -> String {
     if cfg!(target_os = "macos") { "⇧⌘Z".into() } else { "Ctrl+Y".into() }
 }
+
+// ------------------------------------------------------------------ barre d'outils
+
+/// Style « barre d'outils » appliqué à un bloc : boutons, menus et listes déroulantes sans fond
+/// au repos, fond discret au survol, police medium. Tous les boutons de l'en-tête l'utilisent.
+pub fn toolbar_scope<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let th = t(ui);
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        w.inactive.bg_fill = Color32::TRANSPARENT;
+        w.inactive.bg_stroke = Stroke::NONE;
+        w.hovered.weak_bg_fill = th.hover;
+        w.hovered.bg_fill = th.hover;
+        w.hovered.bg_stroke = Stroke::NONE;
+        w.active.weak_bg_fill = th.accent_soft;
+        w.active.bg_stroke = Stroke::NONE;
+        w.open.weak_bg_fill = th.hover;
+        w.open.bg_stroke = Stroke::NONE;
+        for v in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            v.corner_radius = CornerRadius::same(8);
+            v.fg_stroke.color = th.text;
+        }
+        ui.spacing_mut().button_padding = egui::vec2(9.0, 5.0);
+        add(ui)
+    })
+    .inner
+}
+
+/// Texte d'un bouton de barre d'outils : icône d'accent puis libellé.
+pub fn tool_text(ui: &Ui, icon: &str, label: &str) -> egui::text::LayoutJob {
+    let th = t(ui);
+    let mut job = egui::text::LayoutJob::default();
+    job.append(icon, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(15.0), color: th.accent, valign: egui::Align::Center, ..Default::default() });
+    job.append(label, 7.0, egui::TextFormat { font_id: theme::medium(13.0), color: th.text, valign: egui::Align::Center, ..Default::default() });
+    job
+}
+
+/// Séparateur vertical fin.
+pub fn vsep(ui: &mut Ui) {
+    let th = t(ui);
+    let (r, _) = ui.allocate_exact_size(Vec2::new(9.0, 22.0), Sense::hover());
+    ui.painter().vline(r.center().x, r.y_range(), Stroke::new(1.0_f32, th.border));
+}
+
+// ------------------------------------------------------------------ modes propres
+
+/// Couleurs des quatre parts d'énergie : traction, flexion (x1,x2), flexion (x1,x3), torsion.
+pub fn energy_colors(th: &Theme) -> [Color32; 4] {
+    if th.dark {
+        [Color32::from_rgb(148, 163, 184), Color32::from_rgb(96, 165, 250), Color32::from_rgb(52, 211, 153), Color32::from_rgb(251, 146, 60)]
+    } else {
+        [Color32::from_rgb(100, 116, 139), Color32::from_rgb(37, 99, 235), Color32::from_rgb(5, 150, 105), Color32::from_rgb(234, 88, 12)]
+    }
+}
+
+/// Barre empilée de la répartition de l'énergie de déformation d'un mode.
+pub fn energy_bar(ui: &mut Ui, e: &jefbar_core::modal::EnergyShares, width: f32) -> Response {
+    let th = t(ui);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 8.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(4), th.surface2);
+    let cols = energy_colors(&th);
+    let parts = [e.axial, e.flexion2, e.flexion3, e.torsion];
+    let mut x = rect.left();
+    for (k, &p) in parts.iter().enumerate() {
+        let w = rect.width() * p.clamp(0.0, 1.0) as f32;
+        if w > 0.5 {
+            let r = egui::Rect::from_min_size(egui::pos2(x, rect.top()), Vec2::new(w, rect.height()));
+            ui.painter().rect_filled(r, CornerRadius::same(4), cols[k]);
+            x += w;
+        }
+    }
+    resp.on_hover_text(format!(
+        "Énergie de déformation du mode\ntraction-compression {:.0} %\nflexion plan (x1,x2) {:.0} %\nflexion plan (x1,x3) {:.0} %\ntorsion {:.0} %",
+        100.0 * e.axial,
+        100.0 * e.flexion2,
+        100.0 * e.flexion3,
+        100.0 * e.torsion
+    ))
+}
+
+/// Légende des couleurs d'énergie.
+pub fn energy_legend(ui: &mut Ui) {
+    let th = t(ui);
+    let cols = energy_colors(&th);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        for (k, lab) in ["traction", "flexion (x1,x2)", "flexion (x1,x3)", "torsion"].iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let (r, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
+                ui.painter().rect_filled(r, CornerRadius::same(3), cols[k]);
+                ui.label(RichText::new(*lab).size(11.5).color(th.muted));
+            });
+        }
+    });
+}
+
+/// Pastille de nature d'un mode.
+pub fn kind_chip(ui: &mut Ui, kind: jefbar_core::modal::ModeKind) -> Response {
+    use jefbar_core::modal::ModeKind;
+    let th = t(ui);
+    let cols = energy_colors(&th);
+    let (text, c) = match kind {
+        ModeKind::Flexion => ("flexion", cols[1]),
+        ModeKind::FlexionTorsion => ("flexion-torsion", cols[3]),
+        ModeKind::Torsion => ("torsion", cols[3]),
+        ModeKind::Axial => ("axial", cols[0]),
+    };
+    let font = theme::medium(11.5);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, c);
+    let size = galley.size() + Vec2::new(14.0, 6.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::same(9), c.gamma_multiply(0.14));
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, c);
+    resp
+}
+
+/// Ligne cliquable d'un mode : n°, valeur, nature, énergie. Renvoie vrai si cliquée.
+pub fn mode_row(ui: &mut Ui, index: usize, value: &str, md: &jefbar_core::modal::Mode, on: bool) -> bool {
+    let th = t(ui);
+    let resp = egui::Frame::new()
+        .fill(if on { th.accent_soft } else { th.surface2 })
+        .stroke(Stroke::new(1.0_f32, if on { th.accent } else { th.surface2 }))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(12, 8))
+        .outer_margin(Margin { left: 0, right: 0, top: 0, bottom: 6 })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("Mode {}", index + 1)).font(theme::medium(12.5)).color(th.muted));
+                ui.label(RichText::new(value).font(theme::semibold(15.5)).color(if on { th.accent } else { th.text }));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(if on { egui_phosphor::regular::EYE } else { egui_phosphor::regular::CARET_RIGHT }).size(15.0).color(th.muted));
+                    kind_chip(ui, md.kind());
+                });
+            });
+            energy_bar(ui, &md.energy, ui.available_width());
+        })
+        .response
+        .interact(Sense::click());
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+// ------------------------------------------------------------------ graphique
+
+/// Graphique simple (abscisse et ordonnée dans [0, 1]) : courbe calculée (points reliés)
+/// et courbes de référence en pointillé.
+pub fn unit_chart(ui: &mut Ui, height: f32, x_label: &str, y_label: &str, data: &[(f64, f64)], refs: &[(&str, Vec<(f64, f64)>)]) {
+    let th = t(ui);
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, height), Sense::hover());
+    let p = ui.painter_at(rect);
+    let plot = egui::Rect::from_min_max(rect.min + Vec2::new(40.0, 22.0), rect.max - Vec2::new(12.0, 30.0));
+    let to = |x: f64, y: f64| egui::pos2(plot.left() + plot.width() * x as f32, plot.bottom() - plot.height() * y.clamp(0.0, 1.05) as f32);
+    p.rect_filled(plot, CornerRadius::same(4), th.surface2);
+    for k in 0..=4 {
+        let v = k as f64 / 4.0;
+        let c = Stroke::new(1.0_f32, th.border);
+        p.line_segment([to(v, 0.0), to(v, 1.0)], c);
+        p.line_segment([to(0.0, v), to(1.0, v)], c);
+        p.text(to(v, 0.0) + Vec2::new(0.0, 4.0), egui::Align2::CENTER_TOP, format!("{v:.2}"), egui::FontId::proportional(10.5), th.faint);
+        p.text(to(0.0, v) - Vec2::new(5.0, 0.0), egui::Align2::RIGHT_CENTER, format!("{v:.2}"), egui::FontId::proportional(10.5), th.faint);
+    }
+    p.text(egui::pos2(plot.center().x, rect.bottom() - 2.0), egui::Align2::CENTER_BOTTOM, x_label, theme::medium(11.5), th.muted);
+    p.text(egui::pos2(plot.left(), rect.top() + 2.0), egui::Align2::LEFT_TOP, y_label, theme::medium(11.5), th.muted);
+    let ref_cols = [th.faint, th.warning];
+    let mut ly = plot.top() + 6.0;
+    for (k, (name, pts)) in refs.iter().enumerate() {
+        let c = ref_cols[k % 2];
+        let line: Vec<egui::Pos2> = pts.iter().map(|&(x, y)| to(x, y)).collect();
+        p.extend(egui::Shape::dashed_line(&line, Stroke::new(1.5_f32, c), 6.0, 4.0));
+        p.text(egui::pos2(plot.right() - 6.0, ly), egui::Align2::RIGHT_TOP, *name, egui::FontId::proportional(11.0), c);
+        ly += 15.0;
+    }
+    let line: Vec<egui::Pos2> = data.iter().map(|&(x, y)| to(x, y)).collect();
+    p.add(egui::Shape::line(line.clone(), Stroke::new(2.2_f32, th.accent)));
+    for q in line {
+        p.circle_filled(q, 3.2, th.accent);
+    }
+}

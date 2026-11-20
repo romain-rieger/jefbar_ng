@@ -23,7 +23,6 @@ fn number_formatting_like_jefbar() {
 #[test]
 fn project_json_roundtrip() {
     let mut m = tp();
-    m.sections[0].fibres = Some(Fibres::rectangle(8.0, 25.0));
     m.beams[1].releases[1][5] = true;
     m.loads.distributed.push(DistributedLoad { beam: 2, start: [0.0, -1.0, 0.0], end: [0.0, -2.0, 0.0] });
     let mut p = Project::new(m);
@@ -57,7 +56,7 @@ fn project_file_save_and_load() {
 fn text_report_contains_data_and_results() {
     let m = tp();
     let r = solve(&m, SelfWeight::Ignore).unwrap();
-    let t = report::text(&m, Some(&r), None, 1e-9);
+    let t = report::text(&m, Some(&r), &Default::default(), 1e-9);
     for h in [
         "NOM DE LA STRUCTURE  : CONFIGURATION_TP",
         "PROPRIETES DES MATERIAUX",
@@ -97,5 +96,56 @@ fn error_messages_are_user_numbered() {
     match solve(&m, SelfWeight::Ignore) {
         Err(e @ SolveError::Invalid(_)) => assert!(e.to_string().contains("aucune liaison")),
         other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn report_summarises_instability_vibrations_and_coupling() {
+    use jefbar_core::{buckling, dynamics};
+    // lame du banc de déversement, moment uniforme
+    let f = Some(0.0);
+    let mut a = Node::new(0.0, 0.0, 0.0);
+    a.restraint = [f, f, f, f, f, None];
+    let mut b = Node::new(800.0, 0.0, 0.0);
+    b.restraint = [None, f, f, f, f, None];
+    let m = Model {
+        name: "lame".into(),
+        units: Units::default(),
+        materials: vec![Material { name: "acier".into(), e: 2.1e5, nu: 0.28, gamma: 7.7e-5 }],
+        sections: vec![Section { name: "3x30".into(), area: 90.0, j2: 6750.0, j3: 67.5, it: 270.0, material: 0 }],
+        nodes: vec![a, b],
+        beams: vec![Beam::new(0, 1, 0)],
+        loads: Loads {
+            nodal: vec![
+                NodalLoad { node: 0, values: [0.0, 0.0, 0.0, 0.0, 0.0, 310.0] },
+                NodalLoad { node: 1, values: [0.0, 0.0, 0.0, 0.0, 0.0, -310.0] },
+            ],
+            distributed: vec![],
+        },
+    };
+    let r = solve(&m, SelfWeight::Ignore).unwrap();
+    let bk = buckling::solve(&m, SelfWeight::Ignore, &Default::default()).unwrap();
+    let vb = dynamics::solve(&m, SelfWeight::Ignore, &Default::default(), 0.0).unwrap();
+    let cp = dynamics::coupling(&m, SelfWeight::Ignore, &Default::default(), 0.5).unwrap();
+    let ex = report::Extras { instability: Some(&bk), vibrations: Some(&vb), coupling: Some(&cp) };
+    let t = report::text(&m, Some(&r), &ex, 1e-9);
+    for h in [
+        "INSTABILITE ELASTIQUE",
+        "flexion-torsion",
+        "VIBRATIONS LIBRES",
+        "Hz",
+        "VIBRATIONS SOUS CHARGE",
+        "P/Pcr",
+        "1 - P/Pcr",
+    ] {
+        assert!(t.contains(h), "rubrique absente : {h}\n{t}");
+    }
+    // λ1 = 448,9 N (formule de l'énoncé) à la discrétisation près (32 sous-éléments : +0,16 %)
+    assert!((bk.modes[0].value - 448.9).abs() < 0.003 * 448.9);
+    assert!(t.contains(&report::fmt(bk.modes[0].value, 0.0)), "λ1 absent du rapport");
+    // déversement : (f1/f0)² ≈ 1 − (M/Mcr)² (couplage flexion latérale – torsion)
+    for p in &cp.curve {
+        let r2 = (p.frequency / cp.curve[0].frequency).powi(2);
+        assert!((r2 - (1.0 - p.fraction * p.fraction)).abs() < 0.02, "{p:?} : {r2}");
     }
 }

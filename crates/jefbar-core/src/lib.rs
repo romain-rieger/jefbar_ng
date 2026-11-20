@@ -5,10 +5,11 @@
 
 pub mod analysis;
 pub mod buckling;
+pub mod dynamics;
 pub mod edit;
 pub mod element;
 pub mod frame;
 pub mod io;
 pub mod linalg;
+pub mod modal;
 pub mod model;
-pub mod stress;

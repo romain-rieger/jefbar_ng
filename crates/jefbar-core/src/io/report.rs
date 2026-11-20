@@ -2,14 +2,21 @@
 
 use crate::analysis::{InternalForces, StaticResults};
 use crate::buckling::BucklingResults;
+use crate::dynamics::{Coupling, VibrationResults};
+use crate::modal::Mode;
 use crate::model::*;
-use crate::stress;
 use std::fmt::Write;
 
 /// Format JEFBAR : 4 chiffres significatifs, `0.0000000` sous le seuil d'écrêtage.
 pub fn fmt(v: f64, threshold: f64) -> String {
     if v == 0.0 {
         return "0.000E+00".into();
+    }
+    if v.is_nan() {
+        return "NaN".into();
+    }
+    if v.is_infinite() {
+        return if v > 0.0 { "+Inf".into() } else { "-Inf".into() };
     }
     if v.abs() < threshold {
         return "0.0000000".into();
@@ -33,8 +40,16 @@ fn title(out: &mut String, bar: &str, t: &str) {
     let _ = writeln!(out, "\n{bar}\n{}{t}\n{bar}\n", " ".repeat(pad));
 }
 
-/// Rapport complet : données, résultats statiques, contraintes et flambement éventuels.
-pub fn text(m: &Model, r: Option<&StaticResults>, bk: Option<&BucklingResults>, thr: f64) -> String {
+/// Résultats facultatifs des analyses aux valeurs propres.
+#[derive(Default, Clone, Copy)]
+pub struct Extras<'a> {
+    pub instability: Option<&'a BucklingResults>,
+    pub vibrations: Option<&'a VibrationResults>,
+    pub coupling: Option<&'a Coupling>,
+}
+
+/// Rapport complet : données, résultats statiques, instabilité, vibrations et vibrations sous charge.
+pub fn text(m: &Model, r: Option<&StaticResults>, ex: &Extras, thr: f64) -> String {
     let mut o = String::new();
     let _ = writeln!(o, "{BAR}\nJEFBAR NG — calcul de structures à poutres (méthode des déplacements)\n{BAR}\n");
     let _ = writeln!(o, " NOM DE LA STRUCTURE  : {}", m.name);
@@ -67,16 +82,6 @@ pub fn text(m: &Model, r: Option<&StaticResults>, bk: Option<&BucklingResults>, 
             fmt(s.it, 0.0),
             mat
         );
-        if let Some(f) = s.fibres {
-            let _ = writeln!(
-                o,
-                "      fibres extrêmes : x2 de {} à {}, x3 de {} à {}",
-                fmt(f.x2_min, 0.0),
-                fmt(f.x2_max, 0.0),
-                fmt(f.x3_min, 0.0),
-                fmt(f.x3_max, 0.0)
-            );
-        }
     }
     let _ = writeln!(o, "\n  J2 = ∫x2² dS (flexion Mf3), J3 = ∫x3² dS (flexion Mf2)");
 
@@ -145,8 +150,14 @@ pub fn text(m: &Model, r: Option<&StaticResults>, bk: Option<&BucklingResults>, 
     if let Some(r) = r {
         results(&mut o, m, r, thr);
     }
-    if let Some(b) = bk {
+    if let Some(b) = ex.instability {
         buckling(&mut o, b);
+    }
+    if let Some(v) = ex.vibrations {
+        vibrations(&mut o, m, v);
+    }
+    if let Some(c) = ex.coupling {
+        coupling(&mut o, m, c);
     }
     let _ = writeln!(o, "\n{HASH}\n{:^77}\n{HASH}", " FIN ");
     o
@@ -184,7 +195,7 @@ fn results(o: &mut String, m: &Model, r: &StaticResults, thr: f64) {
 
     title(o, HASH, "EFFORTS INTERIEURS AUX EXTREMITES DES POUTRES  (Repère LOCAL)");
     let _ = writeln!(o, "Convention : torseur des actions de la partie aval sur la partie amont, réduit en G.");
-    let _ = writeln!(o, "            N > 0 en traction ; σ11 = N/S − Mf3·x2/J2 + Mf2·x3/J3\n");
+    let _ = writeln!(o, "            N > 0 en traction (convention du cours)\n");
     let _ = writeln!(o, "        __________Efforts_________          _________Moments__________");
     let _ = writeln!(o, "Po  Nd  N           T2          T3          Mt          Mf2         Mf3");
     for (i, b) in r.beams.iter().enumerate() {
@@ -203,11 +214,13 @@ fn results(o: &mut String, m: &Model, r: &StaticResults, thr: f64) {
 
     title(o, HASH, "MOMENTS EXTREMA EN TRAVEE (Repère LOCAL)");
     let _ = writeln!(o, "Poutre    longueur      abscisse      Mf2           abscisse      Mf3");
+    let mut any = false;
     for (i, b) in r.beams.iter().enumerate() {
         let ex = b.span_extrema();
         if ex.is_empty() {
             continue;
         }
+        any = true;
         let pick = |c: usize| ex.iter().filter(|e| e.component == c).max_by(|a, b| a.value.abs().partial_cmp(&b.value.abs()).unwrap());
         let cell = |e: Option<&crate::analysis::Extremum>| match e {
             Some(e) => format!("{:<14}{:<14}", fmt(e.s, 0.0), fmt(e.value, thr)),
@@ -215,48 +228,59 @@ fn results(o: &mut String, m: &Model, r: &StaticResults, thr: f64) {
         };
         let _ = writeln!(o, "{:>4}      {:<14}{}{}", i + 1, fmt(b.length, 0.0), cell(pick(4)), cell(pick(5)));
     }
-
-    if m.sections.iter().any(|s| s.fibres.is_some()) {
-        title(o, HASH, "CONTRAINTES NORMALES EXTREMES σ11");
-        let _ = writeln!(o, "Po   σ max       s           σ min       s           σ(N)=N/S en ce point / part de flexion");
-        for i in 0..m.beams.len() {
-            if let Some(bs) = stress::beam_extremes(m, r, i, 100) {
-                let c = bs.critical();
-                let _ = writeln!(
-                    o,
-                    "{:>2}   {:<12}{:<12}{:<12}{:<12}{} / {}",
-                    i + 1,
-                    fmt(bs.max.sigma, thr),
-                    fmt(bs.max.s, 0.0),
-                    fmt(bs.min.sigma, thr),
-                    fmt(bs.min.s, 0.0),
-                    fmt(c.sigma_n, thr),
-                    fmt(c.sigma_m, thr)
-                );
-            }
-        }
-        if let Some(c) = stress::most_loaded(m, r, 100) {
-            let _ = writeln!(
-                o,
-                "\nSection la plus sollicitée : poutre {}, s = {} (x2 = {}, x3 = {})\n  σ11 = {}  dont N/S = {} et flexion = {}",
-                c.beam + 1,
-                fmt(c.point.s, 0.0),
-                fmt(c.point.x2, 0.0),
-                fmt(c.point.x3, 0.0),
-                fmt(c.point.sigma, thr),
-                fmt(c.point.sigma_n, thr),
-                fmt(c.point.sigma_m, thr)
-            );
-        }
+    if !any {
+        let _ = writeln!(o, "Aucun extremum à l'intérieur des travées : extrema des moments aux extrémités des poutres.");
     }
 }
 
+fn energy_cols(md: &Mode) -> String {
+    let e = md.energy;
+    format!("{:>6.1} {:>6.1} {:>6.1} {:>6.1}", 100.0 * e.axial, 100.0 * e.flexion2, 100.0 * e.flexion3, 100.0 * e.torsion)
+}
+
+const ENERGY_HEAD: &str = "  Ax %  F12 %  F13 %  Tor %";
+const ENERGY_NOTE: &str = "Répartition de l'énergie de déformation du mode : Ax traction-compression, \
+F12 flexion dans le plan (x1,x2) (EJ2), F13 flexion dans le plan (x1,x3) (EJ3), Tor torsion (GI).";
+
 fn buckling(o: &mut String, b: &BucklingResults) {
-    title(o, HASH, "FLAMBEMENT LINEAIRE (coefficients critiques)");
-    let _ = writeln!(o, "Charge critique = λ × chargement appliqué ({} sous-éléments par poutre)\n", b.subdivisions);
-    let _ = writeln!(o, "  Mode    λ");
+    title(o, HASH, "INSTABILITE ELASTIQUE (critère statique de bifurcation)");
+    let _ = writeln!(o, "(K + λ·K_G)·φ = 0 : charge critique = λ × chargement appliqué.");
+    let _ = writeln!(o, "K_G : effort normal (flambement) et moments fléchissants couplés à la torsion (déversement).");
+    let _ = writeln!(o, "{} sous-éléments par poutre.\n", b.subdivisions());
+    let _ = writeln!(o, "  Mode    λ            nature            {ENERGY_HEAD}");
     for (i, md) in b.modes.iter().enumerate() {
-        let _ = writeln!(o, "  {:>4}    {}", i + 1, fmt(md.factor, 0.0));
+        let _ = writeln!(o, "  {:>4}    {:<12} {:<17} {}", i + 1, fmt(md.value, 0.0), md.kind().label(), energy_cols(md));
+    }
+    let _ = writeln!(o, "\n{ENERGY_NOTE}");
+}
+
+fn vibrations(o: &mut String, m: &Model, v: &VibrationResults) {
+    title(o, HASH, "VIBRATIONS LIBRES (structure non chargée)");
+    let g = m.units.gravity().unwrap_or(f64::NAN);
+    let _ = writeln!(o, "(K − ω²·M)·φ = 0, masse cohérente, ρ = ρg / g avec g = {} {}/s².", fmt(g, 0.0), m.units.length);
+    let _ = writeln!(o, "{} sous-éléments par poutre.\n", v.subdivisions());
+    let _ = writeln!(o, "  Mode    f (Hz)       ω (rad/s)    nature            {ENERGY_HEAD}");
+    for (i, md) in v.modes.iter().enumerate() {
+        let w = 2.0 * std::f64::consts::PI * md.value;
+        let _ = writeln!(o, "  {:>4}    {:<12} {:<12} {:<17} {}", i + 1, fmt(md.value, 0.0), fmt(w, 0.0), md.kind().label(), energy_cols(md));
+    }
+    let _ = writeln!(o, "\n{ENERGY_NOTE}");
+}
+
+fn coupling(o: &mut String, _m: &Model, c: &Coupling) {
+    title(o, HASH, "VIBRATIONS SOUS CHARGE (critère dynamique de stabilité)");
+    let _ = writeln!(o, "(K + Λ·K_G − ω²·M)·φ = 0 : la plus basse fréquence tend vers 0 quand Λ → λ1.");
+    let _ = writeln!(o, "λ1 = {} (instabilité par {}).", fmt(c.lambda_cr, 0.0), c.buckling_kind.label());
+    let _ = writeln!(o, "Comparaison avec la loi f1² = f0² (1 - P/Pcr), exacte pour le poteau bi-articulé.\n");
+    let _ = writeln!(o, "  P/Pcr     f1 (Hz)      (f1/f0)²     1 - P/Pcr");
+    let f0 = c.curve.first().map(|p| p.frequency).unwrap_or(f64::NAN);
+    for p in &c.curve {
+        let _ = writeln!(o, "  {:<9.3} {:<12} {:<12.4} {:<.4}", p.fraction, fmt(p.frequency, 0.0), (p.frequency / f0).powi(2), 1.0 - p.fraction);
+    }
+    let _ = writeln!(o, "\nModes de vibration sous P = {:.3} Pcr :", c.fraction);
+    let _ = writeln!(o, "  Mode    f (Hz)       nature            {ENERGY_HEAD}");
+    for (i, md) in c.loaded.modes.iter().enumerate() {
+        let _ = writeln!(o, "  {:>4}    {:<12} {:<17} {}", i + 1, fmt(md.value, 0.0), md.kind().label(), energy_cols(md));
     }
 }
 

@@ -19,8 +19,19 @@ pub struct Project {
     pub threshold: f64,
     #[serde(default = "default_modes")]
     pub buckling_modes: usize,
+    /// Sous-éléments par poutre pour les analyses modales (instabilité et vibrations).
     #[serde(default = "default_subdivisions")]
     pub buckling_subdivisions: usize,
+    #[serde(default = "default_modes")]
+    pub vibration_modes: usize,
+    /// Fraction P/P_cr pour les vibrations sous charge.
+    #[serde(default = "default_fraction")]
+    pub load_fraction: f64,
+    /// Analyses lancées par « Calculer » en plus du calcul statique.
+    #[serde(default = "default_true")]
+    pub run_instability: bool,
+    #[serde(default)]
+    pub run_dynamics: bool,
 }
 
 fn default_threshold() -> f64 {
@@ -29,8 +40,14 @@ fn default_threshold() -> f64 {
 fn default_modes() -> usize {
     6
 }
+fn default_true() -> bool {
+    true
+}
+fn default_fraction() -> f64 {
+    0.5
+}
 fn default_subdivisions() -> usize {
-    8
+    32
 }
 
 impl Project {
@@ -43,6 +60,10 @@ impl Project {
             threshold: default_threshold(),
             buckling_modes: default_modes(),
             buckling_subdivisions: default_subdivisions(),
+            vibration_modes: default_modes(),
+            load_fraction: default_fraction(),
+            run_instability: true,
+            run_dynamics: false,
         }
     }
 

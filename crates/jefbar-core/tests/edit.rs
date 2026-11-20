@@ -43,7 +43,7 @@ fn cannot_delete_used_material_or_section() {
     let mut m = tp();
     assert!(edit::delete_material(&mut m, 0).is_err());
     assert!(edit::delete_section(&mut m, 0).is_err());
-    m.sections.push(Section { name: "x".into(), area: 1.0, j2: 1.0, j3: 1.0, it: 1.0, material: 0, fibres: None });
+    m.sections.push(Section { name: "x".into(), area: 1.0, j2: 1.0, j3: 1.0, it: 1.0, material: 0 });
     assert!(edit::delete_section(&mut m, 1).is_ok());
     assert_eq!(m.sections.len(), 1);
 }

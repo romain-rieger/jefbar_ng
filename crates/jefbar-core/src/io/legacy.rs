@@ -94,12 +94,27 @@ fn code_to_support(code: i32) -> SupportKind {
 pub fn import(str_path: &Path) -> Result<Model, LegacyError> {
     let b = read(str_path, STR_SIZE)?;
     let name = str_path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let for_path = str_path.with_extension(match str_path.extension().and_then(|e| e.to_str()) {
-        Some(e) if e.chars().all(|c| c.is_lowercase()) => "for",
-        _ => "FOR",
-    });
-    let f = if for_path.exists() { Some(read(&for_path, FOR_SIZE)?) } else { None };
+    let f = match sibling(str_path, "for") {
+        Some(p) => Some(read(&p, FOR_SIZE)?),
+        None => None,
+    };
     import_bytes(&name, &b, f.as_deref())
+}
+
+/// Fichier voisin de même nom et d'extension `ext`, quelle que soit la casse de l'extension
+/// (`x.str` + `x.FOR`, fichiers copiés depuis Windows sur un disque sensible à la casse).
+fn sibling(path: &Path, ext: &str) -> Option<PathBuf> {
+    for e in [ext.to_uppercase(), ext.to_lowercase()] {
+        let p = path.with_extension(&e);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let stem = path.file_stem()?;
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    std::fs::read_dir(dir).ok()?.flatten().map(|d| d.path()).find(|p| {
+        p.file_stem() == Some(stem) && p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext))
+    })
 }
 
 /// Importe une structure à partir du contenu des fichiers `.STR` et (facultatif) `.FOR`.
@@ -146,7 +161,6 @@ pub fn import_bytes(name: &str, str_bytes: &[u8], for_bytes: Option<&[u8]>) -> R
             j2: r.f64(o + 32), // Iz JEFBAR
             it: r.f64(o + 40),
             material,
-            fibres: None,
         });
     }
     // nœuds

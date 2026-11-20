@@ -1,6 +1,6 @@
 //! Contenu des panneaux latéraux : modèle, nœuds, poutres, charges, résultats, flambement, rapport.
 
-use crate::app::App;
+use crate::app::{Analysis, App, ResultState};
 use crate::ui::{self, col, hint, num_w};
 use crate::view3d::{fmt4, Layer, Pick};
 use eframe::egui::{self, RichText, Ui};
@@ -9,7 +9,6 @@ use jefbar_core::edit;
 use jefbar_core::frame;
 use jefbar_core::io::report::fmt;
 use jefbar_core::model::*;
-use jefbar_core::stress;
 
 const NW: f32 = 64.0; // largeur des champs numériques dans les tableaux
 
@@ -172,7 +171,7 @@ pub fn modele(app: &mut App, ui: &mut Ui) {
     });
 
     ui::card(ui, ic::STACK, &format!("Sections · {}", m.sections.len()), |ui| {
-        hint(ui, "J2 = ∫x2² dS (flexion Mf3), J3 = ∫x3² dS (flexion Mf2), I = inertie de torsion. Les fibres extrêmes servent au calcul des contraintes.");
+        hint(ui, "J2 = ∫x2² dS (flexion Mf3), J3 = ∫x3² dS (flexion Mf2), I = inertie de torsion.");
         ui.add_space(4.0);
         let mut del = None;
         let mats: Vec<String> = m.materials.iter().map(|x| x.name.clone()).collect();
@@ -211,13 +210,12 @@ pub fn modele(app: &mut App, ui: &mut Ui) {
                                     ui.end_row();
                                 });
                                 ui.data_mut(|d| d.insert_temp(id, hb));
-                                if ui::primary(ui, "Calculer S, J2, J3, I et fibres").clicked() {
+                                if ui::primary(ui, "Calculer S, J2, J3 et I").clicked() {
                                     let (a, j2, j3, it) = rect_props(hb.0, hb.1);
                                     s.area = a;
                                     s.j2 = j2;
                                     s.j3 = j3;
                                     s.it = it;
-                                    s.fibres = Some(Fibres::rectangle(hb.0, hb.1));
                                     ui.close_menu();
                                 }
                             })
@@ -236,29 +234,6 @@ pub fn modele(app: &mut App, ui: &mut Ui) {
                         num_w(ui, &mut s.it, 78.0);
                         ui.end_row();
                     });
-                    let mut has = s.fibres.is_some();
-                    if ui.checkbox(&mut has, "Fibres extrêmes").changed() {
-                        s.fibres = if has {
-                            let h = (12.0 * s.j2 / s.area).sqrt();
-                            let b = (12.0 * s.j3 / s.area).sqrt();
-                            Some(Fibres::rectangle(h, b))
-                        } else {
-                            None
-                        };
-                    }
-                    if let Some(f) = &mut s.fibres {
-                        egui::Grid::new(("fib", i)).num_columns(4).spacing([6.0, 4.0]).show(ui, |ui| {
-                            for h in ["x2 min", "x2 max", "x3 min", "x3 max"] {
-                                col(ui, h);
-                            }
-                            ui.end_row();
-                            num_w(ui, &mut f.x2_min, 78.0);
-                            num_w(ui, &mut f.x2_max, 78.0);
-                            num_w(ui, &mut f.x3_min, 78.0);
-                            num_w(ui, &mut f.x3_max, 78.0);
-                            ui.end_row();
-                        });
-                    }
                 });
         }
         if let Some(i) = del {
@@ -275,7 +250,6 @@ pub fn modele(app: &mut App, ui: &mut Ui) {
                 j3,
                 it,
                 material: 0,
-                fibres: Some(Fibres::rectangle(20.0, 10.0)),
             });
         }
     });
@@ -434,16 +408,14 @@ pub fn charges(app: &mut App, ui: &mut Ui) {
     let sel = app.sel;
     let mut select = None;
     ui::card(ui, ic::SCALES, "Poids propre", |ui| {
-        ui::segmented(
-            ui,
-            &mut app.project.self_weight,
-            &[(SelfWeight::Ignore, "Ignoré", ""), (SelfWeight::Include, "Pris en compte", ""), (SelfWeight::Only, "Seul", "")],
-            true,
-        );
         let m = &app.project.model;
         if m.validate().is_empty() {
-            hint(ui, &format!("Poids de la structure : {} {} (ρg·S·L selon −Y).", fmt4(m.weight()), m.units.force));
+            ui.label(format!("Poids de la structure : {} {} (ρg·S·L selon −Y).", fmt4(m.weight()), m.units.force));
         }
+        hint(ui, &format!(
+            "Cas calculé : {}. Il se choisit dans l'en-tête, juste avant le bouton Calculer.",
+            app.project.self_weight.label().to_lowercase()
+        ));
     });
     let m = &mut app.project.model;
     let nn = m.nodes.len();
@@ -557,12 +529,13 @@ fn not_computed(app: &mut App, ui: &mut Ui) {
         }
         ui.add_space(4.0);
         if ui::primary(ui, &format!("{}  Calculer (F5)", ic::PLAY)).clicked() {
-            app.compute();
+            let ctx = ui.ctx().clone();
+            app.calculate(&ctx);
         }
     });
 }
 
-pub fn resultats(app: &mut App, ui: &mut Ui) {
+pub fn statique(app: &mut App, ui: &mut Ui) {
     let thr = app.project.threshold;
     if app.results().is_none() {
         not_computed(app, ui);
@@ -581,6 +554,7 @@ pub fn resultats(app: &mut App, ui: &mut Ui) {
     }
     let mut nmax = (0.0f64, 0usize);
     let mut mmax = (0.0f64, 0usize);
+    let mut tmax = (0.0f64, 0usize);
     for (i, b) in r.beams.iter().enumerate() {
         for j in 0..=20 {
             let f = b.internal(b.length * j as f64 / 20.0);
@@ -591,26 +565,25 @@ pub fn resultats(app: &mut App, ui: &mut Ui) {
             if mf > mmax.0 {
                 mmax = (mf, i);
             }
+            let t = f.t2.hypot(f.t3);
+            if t > tmax.0 {
+                tmax = (t, i);
+            }
         }
     }
-    let crit = stress::most_loaded(&m, &r, 100);
     let w = ((ui.available_width() - 8.0) / 2.0).max(150.0);
     egui::Grid::new("stats").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
         ui::stat(ui, w, "Déplacement max", &format!("{} {}", fmt4(umax.0), m.units.length), &format!("nœud {}", umax.1 + 1));
         ui::stat(ui, w, "Effort normal extrême", &format!("{} {}", fmt4(nmax.0), m.units.force), &format!("poutre {} · N > 0 traction", nmax.1 + 1));
         ui.end_row();
-        ui::stat(ui, w, "Moment fléchissant max", &format!("{}", fmt4(mmax.0)), &format!("poutre {} · |(Mf2, Mf3)|", mmax.1 + 1));
-        match crit {
-            Some(c) => ui::stat(ui, w, "Contrainte σ11 extrême", &fmt4(c.point.sigma), &format!("poutre {}, s = {}", c.beam + 1, fmt4(c.point.s))),
-            None => ui::stat(ui, w, "Contrainte σ11", "—", "fibres extrêmes non définies"),
-        }
+        ui::stat(ui, w, "Moment fléchissant max", &format!("{} {}·{}", fmt4(mmax.0), m.units.force, m.units.length), &format!("poutre {} · |(Mf2, Mf3)|", mmax.1 + 1));
+        ui::stat(ui, w, "Effort tranchant max", &format!("{} {}", fmt4(tmax.0), m.units.force), &format!("poutre {} · |(T2, T3)|", tmax.1 + 1));
         ui.end_row();
     });
     ui.add_space(8.0);
 
     let (f, mo) = r.resultant_check(&m);
-    let scale = m.loads.nodal.iter().map(|l| frame::norm([l.values[0], l.values[1], l.values[2]])).fold(m.weight(), f64::max).max(1e-300);
-    let ok = frame::norm(f) < 1e-8 * scale;
+    let ok = r.is_balanced(&m);
     ui.horizontal(|ui| {
         let th = ui::t(ui);
         if ok {
@@ -621,25 +594,6 @@ pub fn resultats(app: &mut App, ui: &mut Ui) {
         ui.label(RichText::new(format!("|ΣF| = {}  ·  |ΣM| = {}", fmt(frame::norm(f), 0.0), fmt(frame::norm(mo), 0.0))).size(11.5).color(th.faint));
     });
     ui.add_space(8.0);
-
-    if let Some(c) = crit {
-        ui::card(ui, ic::TARGET, "Section la plus sollicitée", |ui| {
-            let th = ui::t(ui);
-            ui.label(format!("Poutre {} · s = {} {} · fibre (x2 = {}, x3 = {})", c.beam + 1, fmt4(c.point.s), m.units.length, fmt4(c.point.x2), fmt4(c.point.x3)));
-            ui.label(RichText::new(format!("σ11 = {}", fmt(c.point.sigma, thr))).font(crate::theme::semibold(16.0)));
-            let total = c.point.sigma_n.abs() + c.point.sigma_m.abs();
-            let share = if total > 0.0 { c.point.sigma_n.abs() / total } else { 0.0 };
-            ui.label(format!("effort normal N/S = {}  ·  flexion = {}", fmt(c.point.sigma_n, thr), fmt(c.point.sigma_m, thr)));
-            // barre de répartition N / M
-            let wbar = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(wbar, 10.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 5.0, th.accent.gamma_multiply(0.35));
-            let mut rn = rect;
-            rn.set_width((rect.width() * share as f32).max(3.0));
-            ui.painter().rect_filled(rn, 5.0, th.warning);
-            ui.label(RichText::new(format!("part de l'effort normal : {:.2} %  ·  part de la flexion : {:.2} %", 100.0 * share, 100.0 * (1.0 - share))).size(12.0).color(th.muted));
-        });
-    }
 
     ui::card_with(
         ui,
@@ -699,7 +653,7 @@ pub fn resultats(app: &mut App, ui: &mut Ui) {
             }
         },
         |ui| {
-            hint(ui, "Actions de l'aval sur l'amont, repère local ; N > 0 en traction ; σ11 = N/S − Mf3·x2/J2 + Mf2·x3/J3.");
+            hint(ui, "Actions de l'aval sur l'amont, repère local ; N > 0 en traction.");
             egui::ScrollArea::horizontal().auto_shrink([false, true]).id_salt("eff").show(ui, |ui| {
                 egui::Grid::new("eff").num_columns(8).spacing([10.0, 4.0]).striped(true).show(ui, |ui| {
                     for h in ["poutre", "nœud", "N", "T2", "T3", "Mt", "Mf2", "Mf3"] {
@@ -740,26 +694,6 @@ pub fn resultats(app: &mut App, ui: &mut Ui) {
             hint(ui, "Aucun extremum à l'intérieur des travées : les moments y sont linéaires, extrema aux extrémités.");
         }
     });
-    if m.sections.iter().any(|s| s.fibres.is_some()) {
-        ui::card(ui, ic::GAUGE, "Contraintes normales σ11 par poutre", |ui| {
-            egui::Grid::new("sig").num_columns(5).spacing([14.0, 4.0]).striped(true).show(ui, |ui| {
-                for h in ["poutre", "σ max", "s", "σ min", "s"] {
-                    col(ui, h);
-                }
-                ui.end_row();
-                for i in 0..m.beams.len() {
-                    if let Some(bs) = stress::beam_extremes(&m, &r, i, 100) {
-                        ui.label(format!("{}", i + 1));
-                        ui::value(ui, fmt(bs.max.sigma, thr));
-                        ui::value(ui, fmt4(bs.max.s));
-                        ui::value(ui, fmt(bs.min.sigma, thr));
-                        ui::value(ui, fmt4(bs.min.s));
-                        ui.end_row();
-                    }
-                }
-            });
-        });
-    }
     ui.horizontal(|ui| {
         ui.checkbox(&mut app.csv_comma, "CSV avec virgule décimale (Excel FR)");
     });
@@ -767,59 +701,181 @@ pub fn resultats(app: &mut App, ui: &mut Ui) {
 
 // ------------------------------------------------------------------ flambement
 
-pub fn flambement(app: &mut App, ui: &mut Ui) {
-    ui::card(ui, ic::SLIDERS, "Paramètres", |ui| {
-        egui::Grid::new("bkp").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-            ui.label("Nombre de modes");
-            ui.add(egui::DragValue::new(&mut app.project.buckling_modes).range(1..=20));
-            ui.end_row();
-            ui.label("Sous-éléments par poutre");
-            ui.add(egui::DragValue::new(&mut app.project.buckling_subdivisions).range(2..=24));
-            ui.end_row();
-            ui.label("Poids propre");
-            ui.label(RichText::new(app.project.self_weight.label()).color(ui::t(ui).muted));
-            ui.end_row();
-        });
-        ui.add_space(4.0);
-        let running = app.buckling_running();
-        let label = if running { format!("{}  Calcul en cours…", ic::SPINNER) } else { format!("{}  Calculer les charges critiques (F6)", ic::WAVE_SINE) };
-        if ui.add_enabled_ui(!running, |ui| ui::primary(ui, &label)).inner.clicked() {
-            let ctx = ui.ctx().clone();
-            app.start_buckling(&ctx);
+/// En-tête d'un panneau d'analyse : réglages en lecture seule (ils se modifient dans le menu
+/// du bouton « Calculer »), état du résultat et, s'il manque ou est périmé, bouton de calcul.
+/// Renvoie vrai si le résultat est à jour.
+fn analysis_header(app: &mut App, ui: &mut Ui, a: Analysis) -> bool {
+    let th = ui::t(ui);
+    let p = &app.project;
+    let mut parts = vec![p.self_weight.label().to_string()];
+    match a {
+        Analysis::Instabilite => parts.push(format!("{} modes", p.buckling_modes)),
+        Analysis::Dynamique => {
+            parts.push(format!("{} modes", p.vibration_modes));
+            parts.push(format!("sous charge : P = {:.2} P_cr", p.load_fraction));
         }
-        hint(ui, "(K + λ·K_G(N))·φ = 0 : la charge critique vaut λ × le chargement appliqué. Flambement par flexion uniquement.");
-    });
-    if let Some(b) = app.buckling().cloned() {
-        ui::card(ui, ic::WAVE_SINE, &format!("Modes · {}", b.modes.len()), |ui| {
-            let th = ui::t(ui);
-            for (i, md) in b.modes.iter().enumerate() {
-                let on = app.disp.layer == Layer::Mode && app.disp.mode == i;
-                let resp = egui::Frame::new()
-                    .fill(if on { th.accent_soft } else { th.surface2 })
-                    .stroke(egui::Stroke::new(1.0_f32, if on { th.accent } else { th.surface2 }))
-                    .corner_radius(egui::CornerRadius::same(10))
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .outer_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 6 })
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("Mode {}", i + 1)).font(crate::theme::medium(13.0)).color(th.muted));
-                            ui.label(RichText::new(format!("λ = {}", fmt4(md.factor))).font(crate::theme::semibold(16.0)).color(if on { th.accent } else { th.text }));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(RichText::new(if on { ic::EYE } else { ic::CARET_RIGHT }).size(16.0).color(th.muted));
-                            });
-                        });
-                    })
-                    .response
-                    .interact(egui::Sense::click());
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    app.disp.layer = Layer::Mode;
-                    app.disp.mode = i;
-                }
-            }
-            hint(ui, &format!("{} sous-éléments par poutre. Cliquer sur un mode pour l'afficher dans la vue.", b.subdivisions));
-        });
     }
+    parts.push(format!("{} sous-éléments par poutre", p.buckling_subdivisions));
+    ui.label(RichText::new(format!("{}  {}", ic::SLIDERS, parts.join(" · "))).size(12.0).color(th.muted))
+        .on_hover_text("Réglages : menu ▾ du bouton Calculer, dans l'en-tête");
+    ui.add_space(4.0);
+    let state = app.state(Some(a));
+    if state == ResultState::UpToDate {
+        return true;
+    }
+    let (_, label, _) = crate::shell::analysis_info(a);
+    let (icon, title, text, color) = match state {
+        ResultState::Running => (ic::SPINNER, "Calcul en cours", "Le calcul tourne en arrière-plan ; vous pouvez continuer à travailler.".to_string(), th.accent),
+        ResultState::Failed => (ic::X_CIRCLE, "Calcul impossible", app.analysis_error(a).unwrap_or_default(), th.danger),
+        ResultState::Stale => (ic::WARNING_CIRCLE, "Résultats périmés", "Les données ou les réglages ont changé depuis le dernier calcul.".to_string(), th.warning),
+        _ => (
+            ic::INFO,
+            "Pas encore calculé",
+            if app.requested(a) {
+                "Cette analyse est cochée : elle sera lancée par Calculer (F5).".to_string()
+            } else {
+                "Cette analyse n'est pas cochée dans le menu ▾ du bouton Calculer.".to_string()
+            },
+            th.muted,
+        ),
+    };
+    ui::card(ui, icon, title, |ui| {
+        ui.label(RichText::new(text).size(12.5).color(color));
+        if state != ResultState::Running {
+            ui.add_space(4.0);
+            if ui::primary(ui, &format!("{}  Calculer : {}", ic::PLAY, label.to_lowercase())).clicked() {
+                match a {
+                    Analysis::Instabilite => app.project.run_instability = true,
+                    Analysis::Dynamique => app.project.run_dynamics = true,
+                }
+                let ctx = ui.ctx().clone();
+                app.compute();
+                app.start(a, &ctx);
+            }
+        }
+    });
+    false
+}
+
+/// Liste cliquable de modes : un clic affiche le mode dans la vue (couche `layer`).
+fn mode_list(app: &mut App, ui: &mut Ui, title: &str, icon: &str, layer: Layer, modes: &[jefbar_core::modal::Mode], value: impl Fn(f64) -> String) {
+    ui::card(ui, icon, &format!("{title} · {}", modes.len()), |ui| {
+        for (i, md) in modes.iter().enumerate() {
+            let on = app.disp.layer == layer && {
+                let mut d = app.disp;
+                d.layer = layer;
+                d.mode_index() == i
+            };
+            if ui::mode_row(ui, i, &value(md.value), md, on) {
+                app.disp.layer = layer;
+                *app.disp.mode_index_mut() = i;
+            }
+        }
+        ui::energy_legend(ui);
+        hint(ui, "Barre : répartition de l'énergie de déformation du mode. Cliquer sur un mode pour l'afficher (et l'animer) dans la vue.");
+    });
+}
+
+fn big_value(ui: &mut Ui, w: f32, title: &str, value: &str, detail: &str) {
+    ui::stat(ui, w, title, value, detail);
+}
+
+pub fn instabilite(app: &mut App, ui: &mut Ui) {
+    if !analysis_header(app, ui, Analysis::Instabilite) {
+        hint(ui, "Critère statique de bifurcation : on cherche le plus petit multiplicateur λ du chargement pour lequel un équilibre voisin, fléchi ou fléchi et tordu, existe.");
+        return;
+    }
+    let Some(b) = app.buckling().cloned() else { return };
+    let md = &b.modes[0];
+    let w = ((ui.available_width() - 8.0) / 2.0).max(150.0);
+    let kind = match md.kind() {
+        jefbar_core::modal::ModeKind::FlexionTorsion => "déversement",
+        jefbar_core::modal::ModeKind::Flexion => "flambement",
+        k => k.label(),
+    };
+    egui::Grid::new("instab_stats").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
+        big_value(ui, w, "Coefficient critique λ1", &fmt4(md.value), "charge critique = λ1 × chargement");
+        big_value(ui, w, "Mode 1", kind, &format!("{} · {} sous-éléments", md.kind().label(), b.subdivisions()));
+        ui.end_row();
+    });
+    ui.add_space(6.0);
+    let m = app.project.model.clone();
+    if m.loads.nodal.len() == 1 && m.loads.distributed.is_empty() {
+        let v = m.loads.nodal[0].values;
+        let f = v[..3].iter().map(|x| x * x).sum::<f64>().sqrt();
+        if f > 0.0 && v[3..].iter().all(|&c| c == 0.0) {
+            hint(ui, &format!("Force unique de {} {} : force critique F_c = λ1 × {} = {} {}.", fmt4(f), m.units.force, fmt4(f), fmt4(md.value * f), m.units.force));
+        }
+    }
+    mode_list(app, ui, "Modes d'instabilité", ic::WAVE_SINE, Layer::Instab, &b.modes, |v| format!("λ = {}", fmt4(v)));
+    ui::card(ui, ic::INFO, "Lecture", |ui| {
+        hint(ui, "(K + λ·K_G)·φ = 0. K_G contient l'effort normal N (flambement) et les moments Mf2, Mf3 couplés à la torsion (déversement). \
+Un mode « flexion » est un flambement ; « flexion-torsion » un déversement (flexion latérale et rotation des sections, visibles par les nervures dans la vue).");
+        hint(ui, "Hypothèses : section bisymétrique, gauchissement libre, charges au centre de gravité, structure parfaite et élastique.");
+    });
+}
+
+pub fn dynamique(app: &mut App, ui: &mut Ui) {
+    if !analysis_header(app, ui, Analysis::Dynamique) {
+        hint(ui, "Vibrations libres de la structure : à vide, (K − ω²·M)·φ = 0, puis sous une fraction de la charge critique, (K + Λ·K_G − ω²·M)·φ = 0. La fréquence fondamentale s'annule à la charge critique : c'est le critère dynamique de stabilité.");
+        return;
+    }
+    let Some(d) = app.dynamics().cloned() else { return };
+    let v = &d.free;
+    let md = &v.modes[0];
+    let w = ((ui.available_width() - 8.0) / 2.0).max(150.0);
+
+    ui.label(RichText::new("Vibrations à vide").font(crate::theme::semibold(15.0)));
+    egui::Grid::new("vib_stats").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
+        big_value(ui, w, "Fréquence fondamentale f0", &format!("{} Hz", fmt4(md.value)), &format!("ω0 = {} rad/s", fmt4(2.0 * std::f64::consts::PI * md.value)));
+        big_value(ui, w, "Mode 1", md.kind().label(), &format!("{} sous-éléments par poutre", v.subdivisions()));
+        ui.end_row();
+    });
+    ui.add_space(6.0);
+    mode_list(app, ui, "Modes de vibration à vide", ic::WAVEFORM, Layer::Vibration, &v.modes, |f| format!("{} Hz", fmt4(f)));
+
+    ui.add_space(4.0);
+    ui.label(RichText::new("Sous charge : lien avec l'instabilité").font(crate::theme::semibold(15.0)));
+    let Some(c) = d.coupling.clone() else {
+        hint(ui, d.note.as_deref().unwrap_or("Pas de charge critique sous ce chargement."));
+        return;
+    };
+    let f0 = c.curve[0].frequency;
+    egui::Grid::new("cp_stats").num_columns(2).spacing([8.0, 8.0]).show(ui, |ui| {
+        big_value(ui, w, "Coefficient critique λ1", &fmt4(c.lambda_cr), &format!("instabilité par {}", c.buckling_kind.label()));
+        big_value(ui, w, &format!("f1 sous P = {:.2} P_cr", c.fraction), &format!("{} Hz", fmt4(c.loaded.modes[0].value)), &format!("({:.3} f0)", c.loaded.modes[0].value / f0));
+        ui.end_row();
+    });
+    ui.add_space(6.0);
+    ui::card(ui, ic::CHART_LINE_DOWN, "Fréquence fondamentale en fonction de la charge", |ui| {
+        let data: Vec<(f64, f64)> = c.curve.iter().map(|p| (p.fraction, (p.frequency / f0).powi(2))).collect();
+        let lin: Vec<(f64, f64)> = vec![(0.0, 1.0), (1.0, 0.0)];
+        let quad: Vec<(f64, f64)> = (0..=20).map(|k| { let x = k as f64 / 20.0; (x, 1.0 - x * x) }).collect();
+        ui::unit_chart(ui, 220.0, "P / P_cr", "(f1 / f0)²", &data, &[("1 − P/P_cr (flambement)", lin), ("1 − (P/P_cr)² (déversement)", quad)]);
+        hint(ui, "Quand la charge croît, la raideur vis-à-vis du mode d'instabilité diminue et la fréquence fondamentale baisse jusqu'à s'annuler à P_cr. \
+Flambement d'un poteau bi-articulé : f1² = f0² (1 − P/P_cr), droite exacte. Déversement : la flexion latérale (mode à vide) se couple à la torsion par le moment, d'où f1² ≈ f0² (1 − (M/M_cr)²). \
+Extrapoler la courbe mesurée à f1 = 0 donne la charge critique sans atteindre l'instabilité.");
+        egui::Grid::new("cp_tab").num_columns(4).spacing([16.0, 3.0]).striped(true).show(ui, |ui| {
+            for h in ["P / P_cr", "f1 (Hz)", "(f1/f0)²", "1 − P/P_cr"] {
+                col(ui, h);
+            }
+            ui.end_row();
+            for p in &c.curve {
+                ui::value(ui, format!("{:.3}", p.fraction));
+                ui::value(ui, fmt4(p.frequency));
+                ui::value(ui, format!("{:.4}", (p.frequency / f0).powi(2)));
+                ui::value(ui, format!("{:.4}", 1.0 - p.fraction));
+                ui.end_row();
+            }
+        });
+    });
+    mode_list(app, ui, &format!("Modes de vibration sous P = {:.2} P_cr", c.fraction), ic::WAVEFORM, Layer::VibLoaded, &c.loaded.modes, |f| format!("{} Hz", fmt4(f)));
+    let g = app.project.model.units.gravity().unwrap_or(f64::NAN);
+    hint(ui, &format!(
+        "Masse cohérente : ρ = ρg / g, g = {} {}/s². Inertie de rotation des sections négligée en flexion.",
+        fmt4(g),
+        app.project.model.units.length
+    ));
 }
 
 // ------------------------------------------------------------------ rapport

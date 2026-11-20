@@ -17,6 +17,21 @@ pub struct Units {
     pub length: String,
 }
 
+impl Units {
+    /// Accélération de la pesanteur exprimée dans l'unité de longueur (par s²), pour passer
+    /// du poids volumique ρg à la masse volumique ρ. `None` si l'unité n'est pas reconnue.
+    pub fn gravity(&self) -> Option<f64> {
+        const G: f64 = 9.80665;
+        match self.length.trim() {
+            "m" => Some(G),
+            "dm" => Some(G * 10.0),
+            "cm" => Some(G * 100.0),
+            "mm" => Some(G * 1000.0),
+            _ => None,
+        }
+    }
+}
+
 impl Default for Units {
     fn default() -> Self {
         Units { force: "N".into(), length: "mm".into() }
@@ -42,22 +57,6 @@ impl Material {
     }
 }
 
-/// Cotes des fibres extrêmes de la section dans le repère principal (x2, x3).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Fibres {
-    pub x2_min: f64,
-    pub x2_max: f64,
-    pub x3_min: f64,
-    pub x3_max: f64,
-}
-
-impl Fibres {
-    /// Section rectangulaire centrée : h selon x2, b selon x3.
-    pub fn rectangle(h: f64, b: f64) -> Self {
-        Fibres { x2_min: -h / 2.0, x2_max: h / 2.0, x3_min: -b / 2.0, x3_max: b / 2.0 }
-    }
-}
-
 /// Type de section droite.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Section {
@@ -72,9 +71,6 @@ pub struct Section {
     pub it: f64,
     /// Indice du matériau.
     pub material: usize,
-    /// Fibres extrêmes (facultatif, nécessaire au calcul des contraintes).
-    #[serde(default)]
-    pub fibres: Option<Fibres>,
 }
 
 /// Nœud : coordonnées globales + conditions sur les 6 ddl.
@@ -382,6 +378,40 @@ impl Model {
         for l in &self.loads.distributed {
             if l.beam >= self.beams.len() {
                 e.push(format!("Charge répartie sur la poutre {} inexistante.", l.beam + 1));
+            }
+        }
+        let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
+        for (i, m) in self.materials.iter().enumerate() {
+            if !finite(&[m.e, m.nu, m.gamma]) {
+                e.push(format!("Matériau {} : valeur non numérique ou infinie.", i + 1));
+            }
+        }
+        for (i, s) in self.sections.iter().enumerate() {
+            if !finite(&[s.area, s.j2, s.j3, s.it]) {
+                e.push(format!("Section {} : valeur non numérique ou infinie.", i + 1));
+            }
+        }
+        for (i, n) in self.nodes.iter().enumerate() {
+            if !finite(&n.pos()) {
+                e.push(format!("Nœud {} : coordonnée non numérique ou infinie.", i + 1));
+            }
+            if n.restraint.iter().flatten().any(|v| !v.is_finite()) {
+                e.push(format!("Nœud {} : déplacement imposé non numérique ou infini.", i + 1));
+            }
+        }
+        for (i, b) in self.beams.iter().enumerate() {
+            if !b.psi_deg.is_finite() {
+                e.push(format!("Poutre {} : angle ψ non numérique ou infini.", i + 1));
+            }
+        }
+        for l in &self.loads.nodal {
+            if !finite(&l.values) {
+                e.push(format!("Action au nœud {} : valeur non numérique ou infinie.", l.node + 1));
+            }
+        }
+        for l in &self.loads.distributed {
+            if !finite(&l.start) || !finite(&l.end) {
+                e.push(format!("Charge répartie sur la poutre {} : valeur non numérique ou infinie.", l.beam + 1));
             }
         }
         if !self.nodes.iter().any(|n| n.is_supported()) {

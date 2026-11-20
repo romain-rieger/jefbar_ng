@@ -22,13 +22,7 @@
         "j2": 0.00008356,
         "j3": 6.04e-6,
         "it": 2.01e-7,
-        "material": 0,
-        "fibres": {
-          "x2_min": -0.15,
-          "x2_max": 0.15,
-          "x3_min": -0.075,
-          "x3_max": 0.075
-        }
+        "material": 0
       }
     ],
     "nodes": [
@@ -157,5 +151,9 @@
   "self_weight": "Ignore",
   "threshold": 1e-9,
   "buckling_modes": 6,
-  "buckling_subdivisions": 8
+  "buckling_subdivisions": 32,
+  "vibration_modes": 6,
+  "load_fraction": 0.5,
+  "run_instability": true,
+  "run_dynamics": false
 }

@@ -12,7 +12,7 @@
         "name": "ACIER",
         "e": 200000.0,
         "nu": 0.3,
-        "gamma": 0.000079
+        "gamma": 7.9e-05
       }
     ],
     "sections": [
@@ -22,8 +22,7 @@
         "j2": 1067.0,
         "j3": 10417.0,
         "it": 4267.0,
-        "material": 0,
-        "fibres": null
+        "material": 0
       }
     ],
     "nodes": [
@@ -209,7 +208,11 @@
     }
   },
   "self_weight": "Ignore",
-  "threshold": 1e-9,
+  "threshold": 1e-09,
   "buckling_modes": 6,
-  "buckling_subdivisions": 8
+  "buckling_subdivisions": 8,
+  "vibration_modes": 6,
+  "load_fraction": 0.5,
+  "run_instability": true,
+  "run_dynamics": false
 }

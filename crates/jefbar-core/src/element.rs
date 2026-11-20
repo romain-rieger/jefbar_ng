@@ -83,44 +83,6 @@ pub fn equivalent_loads(l: f64, qa: [f64; 3], qb: [f64; 3]) -> V12 {
     f
 }
 
-/// Matrice de rigidité géométrique (effort normal N, positif en traction).
-/// `ip_over_a` = (J2 + J3) / S (terme de torsion).
-pub fn geometric_stiffness(l: f64, n: f64, ip_over_a: f64) -> M12 {
-    let mut k = M12::zeros();
-    let c = n / l;
-    let mut set = |i: usize, j: usize, v: f64| {
-        k[(i, j)] = c * v;
-        k[(j, i)] = c * v;
-    };
-    // plan (x1,x2)
-    set(1, 1, 6.0 / 5.0);
-    set(7, 7, 6.0 / 5.0);
-    set(1, 7, -6.0 / 5.0);
-    set(1, 5, l / 10.0);
-    set(1, 11, l / 10.0);
-    set(5, 7, -l / 10.0);
-    set(7, 11, -l / 10.0);
-    set(5, 5, 2.0 * l * l / 15.0);
-    set(11, 11, 2.0 * l * l / 15.0);
-    set(5, 11, -l * l / 30.0);
-    // plan (x1,x3)
-    set(2, 2, 6.0 / 5.0);
-    set(8, 8, 6.0 / 5.0);
-    set(2, 8, -6.0 / 5.0);
-    set(2, 4, -l / 10.0);
-    set(2, 10, -l / 10.0);
-    set(4, 8, l / 10.0);
-    set(8, 10, l / 10.0);
-    set(4, 4, 2.0 * l * l / 15.0);
-    set(10, 10, 2.0 * l * l / 15.0);
-    set(4, 10, -l * l / 30.0);
-    // torsion
-    set(3, 3, ip_over_a);
-    set(9, 9, ip_over_a);
-    set(3, 9, -ip_over_a);
-    k
-}
-
 /// Condensation statique des ddl relâchés.
 pub struct Condensed {
     /// Rigidité condensée (lignes/colonnes relâchées nulles).
@@ -208,4 +170,86 @@ pub fn fixed_fixed_axial(s: f64, l: f64, ea: f64, qa: f64, qb: f64) -> f64 {
     let dq = qb - qa;
     let c1 = qa * l / 2.0 + dq * l / 6.0;
     (-(qa * s * s / 2.0 + dq * s.powi(3) / (6.0 * l)) + c1 * s) / ea
+}
+
+// ------------------------------------------------------------------ intégration numérique
+
+/// Points et poids de Gauss–Legendre à 4 points sur [0, 1] (exacts jusqu'au degré 7).
+pub const GAUSS4: [(f64, f64); 4] = [
+    (0.069_431_844_202_973_71, 0.173_927_422_568_726_9),
+    (0.330_009_478_207_571_9, 0.326_072_577_431_273_1),
+    (0.669_990_521_792_428_1, 0.326_072_577_431_273_1),
+    (0.930_568_155_797_026_3, 0.173_927_422_568_726_9),
+];
+
+/// Fonctions de forme de la poutre (lignes de 12 coefficients sur les ddl locaux) en ξ = s/L.
+pub struct ShapeRows {
+    /// u1, u2, u3, θ1
+    pub n: [V12; 4],
+    /// dérivées premières par rapport à s : u1', u2', u3', θ1'
+    pub d1: [V12; 4],
+    /// dérivées secondes par rapport à s : u2'', u3''
+    pub d2: [V12; 2],
+}
+
+pub fn shape_rows(xi: f64, l: f64) -> ShapeRows {
+    let h = hermite(xi, l);
+    let x2 = xi * xi;
+    let hp = [-6.0 * xi + 6.0 * x2, l * (1.0 - 4.0 * xi + 3.0 * x2), 6.0 * xi - 6.0 * x2, l * (3.0 * x2 - 2.0 * xi)];
+    let hpp = [-6.0 + 12.0 * xi, l * (-4.0 + 6.0 * xi), 6.0 - 12.0 * xi, l * (6.0 * xi - 2.0)];
+    // u2 : ddl (1, 5, 7, 11) avec θ3 = u2' ; u3 : ddl (2, 4, 8, 10) avec θ2 = −u3'
+    let row = |idx: [usize; 4], c: [f64; 4], sgn: [f64; 4], scale: f64| {
+        let mut r = V12::zeros();
+        for k in 0..4 {
+            r[idx[k]] = sgn[k] * c[k] * scale;
+        }
+        r
+    };
+    let (i2, i3) = ([1, 5, 7, 11], [2, 4, 8, 10]);
+    let (s2, s3) = ([1.0; 4], [1.0, -1.0, 1.0, -1.0]);
+    let lin = |a: usize, b: usize, va: f64, vb: f64| {
+        let mut r = V12::zeros();
+        r[a] = va;
+        r[b] = vb;
+        r
+    };
+    ShapeRows {
+        n: [lin(0, 6, 1.0 - xi, xi), row(i2, h, s2, 1.0), row(i3, h, s3, 1.0), lin(3, 9, 1.0 - xi, xi)],
+        d1: [lin(0, 6, -1.0 / l, 1.0 / l), row(i2, hp, s2, 1.0 / l), row(i3, hp, s3, 1.0 / l), lin(3, 9, -1.0 / l, 1.0 / l)],
+        d2: [row(i2, hpp, s2, 1.0 / (l * l)), row(i3, hpp, s3, 1.0 / (l * l))],
+    }
+}
+
+/// Matrice de masse cohérente (inertie de rotation des sections négligée, sauf en torsion).
+/// `rho` masse volumique, `area` aire S, `ip` moment polaire J2 + J3.
+pub fn mass(l: f64, rho: f64, area: f64, ip: f64) -> M12 {
+    let mut m = M12::zeros();
+    for (xi, w) in GAUSS4 {
+        let s = shape_rows(xi, l);
+        let wl = w * l * rho;
+        for k in 0..3 {
+            m += wl * area * s.n[k] * s.n[k].transpose();
+        }
+        m += wl * ip * s.n[3] * s.n[3].transpose();
+    }
+    m
+}
+
+/// Matrice de rigidité géométrique complète : effort normal N (traction > 0, terme de Wagner
+/// N·Ip/S pour la torsion) et couplage flexion-torsion par les moments Mf2, Mf3 (déversement).
+///
+/// Énergie du second ordre : ½∫ N (u2'² + u3'² + Ip/S θ1'²) ds + ∫ (Mf2 u2'' + Mf3 u3'') θ1 ds.
+/// `forces(s)` renvoie (N, Mf2, Mf3) à l'abscisse s ; `ip_over_a` = (J2 + J3) / S.
+pub fn geometric_stiffness_full(l: f64, ip_over_a: f64, forces: impl Fn(f64) -> (f64, f64, f64)) -> M12 {
+    let mut k = M12::zeros();
+    for (xi, w) in GAUSS4 {
+        let s = shape_rows(xi, l);
+        let (n, mf2, mf3) = forces(xi * l);
+        let wl = w * l;
+        k += wl * n * (s.d1[1] * s.d1[1].transpose() + s.d1[2] * s.d1[2].transpose() + ip_over_a * s.d1[3] * s.d1[3].transpose());
+        let c2 = s.n[3] * s.d2[0].transpose();
+        let c3 = s.n[3] * s.d2[1].transpose();
+        k += wl * (mf2 * (c2 + c2.transpose()) + mf3 * (c3 + c3.transpose()));
+    }
+    k
 }

@@ -22,13 +22,7 @@
         "j2": 213333.33333333334,
         "j3": 213333.33333333334,
         "it": 360533.33333333326,
-        "material": 0,
-        "fibres": {
-          "x2_min": -20.0,
-          "x2_max": 20.0,
-          "x3_min": -20.0,
-          "x3_max": 20.0
-        }
+        "material": 0
       },
       {
         "name": "TRAVERSE_60x30",
@@ -36,13 +30,7 @@
         "j2": 540000.0,
         "j3": 135000.0,
         "it": 370785.9375,
-        "material": 0,
-        "fibres": {
-          "x2_min": -30.0,
-          "x2_max": 30.0,
-          "x3_min": -15.0,
-          "x3_max": 15.0
-        }
+        "material": 0
       }
     ],
     "nodes": [
@@ -379,5 +367,9 @@
   "self_weight": "Ignore",
   "threshold": 1e-9,
   "buckling_modes": 6,
-  "buckling_subdivisions": 8
+  "buckling_subdivisions": 32,
+  "vibration_modes": 6,
+  "load_fraction": 0.5,
+  "run_instability": true,
+  "run_dynamics": false
 }

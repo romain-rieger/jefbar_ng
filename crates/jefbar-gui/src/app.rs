@@ -7,12 +7,13 @@ use crate::view3d::{self, Camera, Display, Layer, Pick, ViewPreset};
 use crate::viewport;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use jefbar_core::analysis::{solve, StaticResults};
-use jefbar_core::buckling::{self, BucklingError, BucklingOptions, BucklingResults};
+use crate::jobs::{Event, Job, Key as JobKey};
+use jefbar_core::buckling::{self, BucklingOptions, BucklingResults};
+use jefbar_core::dynamics::{self, Coupling, Dynamics, VibrationOptions, VibrationResults};
 use jefbar_core::edit;
 use jefbar_core::io::{legacy, project::Project, report};
 use jefbar_core::model::*;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 
 /// Panneau latéral ouvert depuis la barre de navigation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,9 +22,30 @@ pub enum Drawer {
     Noeuds,
     Poutres,
     Charges,
-    Resultats,
-    Flambement,
+    Statique,
+    Instabilite,
+    Dynamique,
     Rapport,
+    Theorie,
+}
+
+/// Analyse aux valeurs propres, lancée en arrière-plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Analysis {
+    Instabilite,
+    Dynamique,
+}
+
+/// État d'un résultat vis-à-vis des données courantes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultState {
+    /// Jamais calculé (ou analyse non demandée).
+    Missing,
+    /// Calculé pour d'autres données ou d'autres réglages.
+    Stale,
+    UpToDate,
+    Running,
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +62,6 @@ pub enum Pending {
     Quit,
 }
 
-type BucklingJob = mpsc::Receiver<Result<BucklingResults, BucklingError>>;
-
 pub struct App {
     pub project: Project,
     pub path: Option<PathBuf>,
@@ -51,9 +71,8 @@ pub struct App {
     redo: Vec<Model>,
     results: Option<StaticResults>,
     results_key: Option<(Model, SelfWeight)>,
-    buckling: Option<BucklingResults>,
-    buckling_key: Option<(Model, SelfWeight)>,
-    buckling_job: Option<BucklingJob>,
+    pub instab: Job<BucklingResults>,
+    pub dynam: Job<Dynamics>,
     pub error: Option<String>,
     pub status: String,
     pub auto_calc: bool,
@@ -71,6 +90,12 @@ pub struct App {
     pub last_drawer: Drawer,
     pub show_help: bool,
     pub help_page: usize,
+    pub theory_page: usize,
+    /// Panneau pour lequel la vue a été synchronisée ; `force_sync` : resynchroniser (nouveau résultat).
+    view_for: Option<Drawer>,
+    force_sync: bool,
+    /// La vue est passée seule en axonométrie pour un mode hors plan.
+    auto_iso: bool,
     pub show_about: bool,
     pub confirm: Option<Pending>,
     allow_close: bool,
@@ -101,7 +126,7 @@ impl App {
         }
         theme::install_fonts(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx, dark);
-        let project = Project::new(examples::build(0));
+        let project = Project::new(examples::build(examples::TP_PORTIQUE));
         let mut app = App {
             saved: project.clone(),
             committed: project.model.clone(),
@@ -111,9 +136,8 @@ impl App {
             redo: vec![],
             results: None,
             results_key: None,
-            buckling: None,
-            buckling_key: None,
-            buckling_job: None,
+            instab: Job::default(),
+            dynam: Job::default(),
             error: None,
             status: "Exemple chargé : portique du TP (CONFIGURATION_TP).".into(),
             auto_calc,
@@ -130,6 +154,10 @@ impl App {
             last_drawer: Drawer::Modele,
             show_help: false,
             help_page: 0,
+            theory_page: 0,
+            view_for: None,
+            force_sync: true,
+            auto_iso: false,
             show_about: false,
             confirm: None,
             allow_close: false,
@@ -155,6 +183,31 @@ impl App {
         if app.auto_calc {
             app.compute();
         }
+        // développement / captures d'écran : JEFBAR_PANNEAU=statique|instabilite|dynamique|theorie|rapport
+        if let Ok(v) = std::env::var("JEFBAR_PANNEAU") {
+            app.compute();
+            let (d, a) = match v.as_str() {
+                "instabilite" => (Drawer::Instabilite, Some(Analysis::Instabilite)),
+                "dynamique" => (Drawer::Dynamique, Some(Analysis::Dynamique)),
+                "theorie" => (Drawer::Theorie, None),
+                "rapport" => (Drawer::Rapport, None),
+                _ => (Drawer::Statique, None),
+            };
+            app.drawer = Some(d);
+            if let Some(a) = a {
+                app.start(a, &cc.egui_ctx);
+            }
+            if std::env::var("JEFBAR_CALCULER").is_ok() {
+                app.calculate(&cc.egui_ctx);
+            }
+        }
+        if std::env::var("JEFBAR_THEME").is_ok_and(|t| t == "sombre") {
+            app.dark = true;
+            theme::apply(&cc.egui_ctx, true);
+        }
+        if let Ok(p) = std::env::var("JEFBAR_PAGE_THEORIE") {
+            app.theory_page = p.parse().unwrap_or(0);
+        }
         app
     }
 
@@ -167,15 +220,126 @@ impl App {
         }
     }
 
+    fn subs(&self) -> usize {
+        self.project.buckling_subdivisions
+    }
+
     pub fn buckling(&self) -> Option<&BucklingResults> {
-        match &self.buckling_key {
-            Some((m, sw)) if *m == self.project.model && *sw == self.project.self_weight => self.buckling.as_ref(),
-            _ => None,
+        let p = &self.project;
+        self.instab.get(&p.model, p.self_weight, p.buckling_modes, self.subs(), 0)
+    }
+
+    pub fn dynamics(&self) -> Option<&Dynamics> {
+        let p = &self.project;
+        self.dynam.get(&p.model, p.self_weight, p.vibration_modes, self.subs(), p.load_fraction.to_bits())
+    }
+
+    /// Vibrations à vide (analyse dynamique).
+    pub fn vibrations(&self) -> Option<&VibrationResults> {
+        self.dynamics().map(|d| &d.free)
+    }
+
+    /// Courbe f(P) et modes sous charge (analyse dynamique).
+    pub fn coupling(&self) -> Option<&Coupling> {
+        self.dynamics().and_then(|d| d.coupling.as_ref())
+    }
+
+    /// Erreur du dernier calcul de l'analyse, s'il porte sur les données courantes.
+    pub fn analysis_error(&self, a: Analysis) -> Option<String> {
+        let p = &self.project;
+        let (m, sw, s) = (&p.model, p.self_weight, self.subs());
+        match a {
+            Analysis::Instabilite => self.instab.error_for(m, sw, p.buckling_modes, s, 0),
+            Analysis::Dynamique => self.dynam.error_for(m, sw, p.vibration_modes, s, p.load_fraction.to_bits()),
+        }
+        .map(str::to_string)
+    }
+
+    pub fn running(&self, a: Analysis) -> bool {
+        match a {
+            Analysis::Instabilite => self.instab.running(),
+            Analysis::Dynamique => self.dynam.running(),
         }
     }
 
-    pub fn buckling_running(&self) -> bool {
-        self.buckling_job.is_some()
+    pub fn any_running(&self) -> bool {
+        self.instab.running() || self.dynam.running()
+    }
+
+    /// État du résultat d'une analyse (`None` : statique).
+    pub fn state(&self, a: Option<Analysis>) -> ResultState {
+        match a {
+            None => {
+                if self.results().is_some() {
+                    ResultState::UpToDate
+                } else if self.error.is_some() {
+                    ResultState::Failed
+                } else if self.results.is_some() {
+                    ResultState::Stale
+                } else {
+                    ResultState::Missing
+                }
+            }
+            Some(a) => {
+                let (current, any) = match a {
+                    Analysis::Instabilite => (self.buckling().is_some(), self.instab.has_any()),
+                    Analysis::Dynamique => (self.dynamics().is_some(), self.dynam.has_any()),
+                };
+                if self.running(a) {
+                    ResultState::Running
+                } else if current {
+                    ResultState::UpToDate
+                } else if self.analysis_error(a).is_some() {
+                    ResultState::Failed
+                } else if any {
+                    ResultState::Stale
+                } else {
+                    ResultState::Missing
+                }
+            }
+        }
+    }
+
+    /// Analyses demandées (cochées dans le menu de « Calculer »).
+    pub fn requested(&self, a: Analysis) -> bool {
+        match a {
+            Analysis::Instabilite => self.project.run_instability,
+            Analysis::Dynamique => self.project.run_dynamics,
+        }
+    }
+
+    /// Tout est à jour pour les analyses demandées.
+    pub fn all_up_to_date(&self) -> bool {
+        self.state(None) == ResultState::UpToDate
+            && [Analysis::Instabilite, Analysis::Dynamique].iter().all(|&a| !self.requested(a) || self.state(Some(a)) == ResultState::UpToDate)
+    }
+
+    /// Bouton « Calculer » (F5) : calcul statique, puis analyses demandées en arrière-plan.
+    pub fn calculate(&mut self, ctx: &egui::Context) {
+        self.compute();
+        if let Some(e) = &self.error {
+            self.status = format!("Calcul impossible : {}", e.lines().next().unwrap_or(""));
+            self.drawer = Some(Drawer::Statique);
+            return;
+        }
+        let mut launched = Vec::new();
+        for a in [Analysis::Instabilite, Analysis::Dynamique] {
+            if self.requested(a) && self.state(Some(a)) != ResultState::UpToDate {
+                self.start(a, ctx);
+                launched.push(match a {
+                    Analysis::Instabilite => "instabilité",
+                    Analysis::Dynamique => "dynamique",
+                });
+            }
+        }
+        self.status = if launched.is_empty() {
+            "Calcul statique effectué.".into()
+        } else {
+            format!("Calcul statique effectué ; en cours : {}.", launched.join(", "))
+        };
+        if matches!(self.drawer, None | Some(Drawer::Modele | Drawer::Noeuds | Drawer::Poutres | Drawer::Charges)) {
+            self.drawer = Some(Drawer::Statique);
+        }
     }
 
     pub fn dirty(&self) -> bool {
@@ -198,48 +362,117 @@ impl App {
         self.rev += 1;
     }
 
-    pub fn start_buckling(&mut self, ctx: &egui::Context) {
-        if self.buckling_job.is_some() {
-            return;
-        }
-        let m = self.project.model.clone();
-        let sw = self.project.self_weight;
-        let opts = BucklingOptions { n_modes: self.project.buckling_modes, subdivisions: self.project.buckling_subdivisions };
-        let (tx, rx) = mpsc::channel();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let r = buckling::solve(&m, sw, &opts);
-            let _ = tx.send(r);
-            ctx.request_repaint();
-        });
-        self.buckling_job = Some(rx);
-        self.status = "Calcul de flambement en cours…".into();
+    fn key(&self, modes: usize, extra: u64) -> JobKey {
+        JobKey { model: self.project.model.clone(), sw: self.project.self_weight, modes, subdivisions: self.subs(), extra }
     }
 
-    fn poll_buckling(&mut self) {
-        let Some(rx) = &self.buckling_job else { return };
-        if let Ok(r) = rx.try_recv() {
-            self.buckling_job = None;
-            match r {
-                Ok(b) => {
-                    self.status = format!(
-                        "Flambement : λ1 = {} ({} modes, {} sous-éléments par poutre).",
-                        view3d::fmt4(b.modes[0].factor),
-                        b.modes.len(),
-                        b.subdivisions
-                    );
-                    self.buckling = Some(b);
-                    self.buckling_key = Some((self.project.model.clone(), self.project.self_weight));
-                    self.disp.layer = Layer::Mode;
-                    self.disp.mode = 0;
-                    self.error = None;
-                }
-                Err(e) => {
-                    self.buckling = None;
-                    self.buckling_key = None;
-                    self.error = Some(e.to_string());
-                }
+    /// Lance une analyse aux valeurs propres en arrière-plan.
+    pub fn start(&mut self, a: Analysis, ctx: &egui::Context) {
+        let sw = self.project.self_weight;
+        let subdivisions = self.subs();
+        match a {
+            Analysis::Instabilite => {
+                let opts = BucklingOptions { n_modes: self.project.buckling_modes, subdivisions };
+                let key = self.key(opts.n_modes, 0);
+                self.instab.start(ctx, key, move |m| buckling::solve(m, sw, &opts).map_err(|e| e.to_string()));
             }
+            Analysis::Dynamique => {
+                let opts = VibrationOptions { n_modes: self.project.vibration_modes, subdivisions };
+                let fr = self.project.load_fraction;
+                let key = self.key(opts.n_modes, fr.to_bits());
+                self.dynam.start(ctx, key, move |m| dynamics::analyse(m, sw, &opts, fr).map_err(|e| e.to_string()));
+            }
+        }
+    }
+
+    /// Passe en vue axonométrique si un mode d'une structure plane sort du plan OXY
+    /// (déversement, flambement hors plan) : sinon il serait invisible en vue de face.
+    fn show_out_of_plane(&mut self, shape: &[[f64; 6]]) {
+        let out = shape.iter().any(|d| d[2].abs() > 1e-3 || d[3].abs() > 1e-9 || d[4].abs() > 1e-9);
+        if out && self.project.model.is_planar_xy() && !self.auto_iso {
+            self.cam.preset(ViewPreset::Iso);
+            self.need_fit = true;
+            self.auto_iso = true;
+        }
+    }
+
+    /// L'affichage suit le panneau de résultats ouvert : Statique (et données) ➡ déformée et
+    /// diagrammes ; Instabilité ➡ mode d'instabilité, fixe ; Dynamique ➡ modes de vibration animés.
+    fn sync_view(&mut self) {
+        let shape = match self.drawer {
+            Some(Drawer::Instabilite) => {
+                self.disp.layer = Layer::Instab;
+                self.buckling().and_then(|b| b.modes.get(self.disp.mode_instab).map(|m| m.shape.clone()))
+            }
+            Some(Drawer::Dynamique) => {
+                if self.disp.layer != Layer::VibLoaded || self.coupling().is_none() {
+                    self.disp.layer = Layer::Vibration;
+                }
+                self.vibrations().and_then(|v| v.modes.get(self.disp.mode_vib).map(|m| m.shape.clone()))
+            }
+            Some(Drawer::Statique | Drawer::Modele | Drawer::Noeuds | Drawer::Poutres | Drawer::Charges) => {
+                if self.disp.layer.is_mode() {
+                    self.disp.layer = Layer::Deformee;
+                }
+                if self.auto_iso && self.project.model.is_planar_xy() {
+                    self.cam.preset(ViewPreset::FaceXY);
+                    self.need_fit = true;
+                }
+                self.auto_iso = false;
+                None
+            }
+            _ => None,
+        };
+        if let Some(s) = shape {
+            self.show_out_of_plane(&s);
+        }
+    }
+
+    fn poll_jobs(&mut self) {
+        let mut changed = false;
+        if let Some(ev) = self.instab.poll() {
+            changed = true;
+            match ev {
+                Event::Done => {
+                    if let Some(b) = self.buckling() {
+                        let md = &b.modes[0];
+                        self.status = format!(
+                            "Instabilité : λ1 = {} ({}) · {} modes, {} sous-éléments par poutre.",
+                            view3d::fmt4(md.value),
+                            md.kind().label(),
+                            b.modes.len(),
+                            b.subdivisions()
+                        );
+                        self.disp.mode_instab = 0;
+                        self.force_sync = true;
+                    }
+                }
+                Event::Failed(e) => self.status = format!("Instabilité : {}", e.lines().next().unwrap_or("")),
+            }
+        }
+        if let Some(ev) = self.dynam.poll() {
+            changed = true;
+            match ev {
+                Event::Done => {
+                    if let Some(d) = self.dynamics() {
+                        self.status = match &d.coupling {
+                            Some(c) => format!(
+                                "Dynamique : f1 = {} Hz à vide, {} Hz sous P = {:.2} P_cr.",
+                                view3d::fmt4(d.free.modes[0].value),
+                                view3d::fmt4(c.loaded.modes[0].value),
+                                c.fraction
+                            ),
+                            None => format!("Dynamique : f1 = {} Hz à vide.", view3d::fmt4(d.free.modes[0].value)),
+                        };
+                        self.disp.mode_vib = 0;
+                        self.disp.mode_loaded = 0;
+                        self.force_sync = true;
+                    }
+                }
+                Event::Failed(e) => self.status = format!("Dynamique : {}", e.lines().next().unwrap_or("")),
+            }
+        }
+        if changed {
             self.rev += 1;
         }
     }
@@ -322,14 +555,16 @@ impl App {
         self.redo.clear();
         self.results = None;
         self.results_key = None;
-        self.buckling = None;
-        self.buckling_key = None;
+        self.instab.clear();
+        self.dynam.clear();
         self.sel = None;
         self.beam_start = None;
         self.need_fit = true;
-        if self.disp.layer == Layer::Mode {
+        if self.disp.layer.is_mode() {
             self.disp.layer = Layer::Deformee;
         }
+        self.auto_iso = false;
+        self.force_sync = true;
         self.rev += 1;
         if self.auto_calc {
             self.compute();
@@ -367,7 +602,6 @@ impl App {
                     j3: h * b.powi(3) / 12.0,
                     it: h * b.powi(3) * (1.0 / 3.0 - 0.21 * b / h * (1.0 - b.powi(4) / (12.0 * h.powi(4)))),
                     material: 0,
-                    fibres: Some(Fibres::rectangle(h, b)),
                 });
                 self.reset_with(Project::new(m), None, true);
                 self.drawer = Some(Drawer::Modele);
@@ -467,7 +701,8 @@ impl App {
     pub fn report_text(&mut self) -> &str {
         if self.report_cache.as_ref().is_none_or(|(r, _)| *r != self.rev) {
             let thr = self.project.threshold;
-            let t = report::text(&self.project.model, self.results(), self.buckling(), thr);
+            let ex = report::Extras { instability: self.buckling(), vibrations: self.vibrations(), coupling: self.coupling() };
+            let t = report::text(&self.project.model, self.results(), &ex, thr);
             self.report_cache = Some((self.rev, t));
         }
         &self.report_cache.as_ref().unwrap().1
@@ -572,6 +807,8 @@ impl App {
             model: &self.project.model,
             results: self.results(),
             buckling: self.buckling(),
+            vibrations: self.vibrations(),
+            loaded: self.coupling().map(|c| &c.loaded),
             disp: &self.disp,
             selection: self.sel,
             hover: self.hover,
@@ -648,19 +885,9 @@ impl App {
             self.redo();
         }
         let typing = ctx.wants_keyboard_input();
-        let (f5, f6, del, esc) = ctx.input(|i| {
-            (i.key_pressed(Key::F5), i.key_pressed(Key::F6), i.key_pressed(Key::Delete), i.key_pressed(Key::Escape))
-        });
+        let (f5, del, esc) = ctx.input(|i| (i.key_pressed(Key::F5), i.key_pressed(Key::Delete), i.key_pressed(Key::Escape)));
         if f5 {
-            self.compute();
-            if let Some(e) = &self.error {
-                self.status = format!("Calcul impossible : {}", e.lines().next().unwrap_or(""));
-            } else {
-                self.status = "Calcul effectué.".into();
-            }
-        }
-        if f6 {
-            self.start_buckling(ctx);
+            self.calculate(ctx);
         }
         if del && !typing {
             self.delete_selection();
@@ -695,7 +922,7 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_buckling();
+        self.poll_jobs();
         self.handle_screenshot(ctx);
         let dropped: Option<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().find_map(|f| f.path.clone()));
         if let Some(p) = dropped {
@@ -712,12 +939,17 @@ impl eframe::App for App {
         shell::status_bar(self, ctx);
         shell::rail(self, ctx);
         shell::drawer(self, ctx);
+        if self.force_sync || self.drawer != self.view_for {
+            self.sync_view();
+            self.view_for = self.drawer;
+            self.force_sync = false;
+        }
         viewport::show(self, ctx);
         shell::dialogs(self, ctx);
 
         self.commit_if_changed(ctx);
         self.update_title(ctx);
-        if self.disp.show_mode() && self.disp.animate && self.buckling().is_some() {
+        if matches!(self.disp.layer, Layer::Vibration | Layer::VibLoaded) && self.disp.animate {
             ctx.request_repaint();
         }
     }

@@ -3,10 +3,11 @@
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Stroke, Vec2};
 use jefbar_core::analysis::StaticResults;
 use jefbar_core::buckling::BucklingResults;
+use jefbar_core::dynamics::VibrationResults;
+use jefbar_core::modal::{Discretisation, Mode};
 use jefbar_core::frame::{self, V3};
 use jefbar_core::io::report;
 use jefbar_core::model::*;
-use jefbar_core::stress;
 
 // ------------------------------------------------------------------ caméra
 
@@ -259,8 +260,18 @@ pub enum Layer {
     Mt,
     Mf2,
     Mf3,
-    Sigma,
-    Mode,
+    /// Mode d'instabilité (flambement, déversement).
+    Instab,
+    /// Mode de vibration à vide.
+    Vibration,
+    /// Mode de vibration sous charge.
+    VibLoaded,
+}
+
+impl Layer {
+    pub fn is_mode(&self) -> bool {
+        matches!(self, Layer::Instab | Layer::Vibration | Layer::VibLoaded)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -276,20 +287,33 @@ pub struct Display {
     pub deform_mult: f64,
     pub diagram_mult: f64,
     pub values: bool,
-    pub mode: usize,
+    pub mode_instab: usize,
+    pub mode_vib: usize,
+    pub mode_loaded: usize,
     pub mode_amp: f64,
     pub animate: bool,
+    /// Nervures montrant la rotation de torsion des sections dans les modes.
+    pub ribs: bool,
 }
 
 impl Display {
     pub fn deformed(&self) -> bool {
         self.layer == Layer::Deformee
     }
-    pub fn stress(&self) -> bool {
-        self.layer == Layer::Sigma
+    /// Indice du mode affiché pour la couche modale courante.
+    pub fn mode_index(&self) -> usize {
+        match self.layer {
+            Layer::Vibration => self.mode_vib,
+            Layer::VibLoaded => self.mode_loaded,
+            _ => self.mode_instab,
+        }
     }
-    pub fn show_mode(&self) -> bool {
-        self.layer == Layer::Mode
+    pub fn mode_index_mut(&mut self) -> &mut usize {
+        match self.layer {
+            Layer::Vibration => &mut self.mode_vib,
+            Layer::VibLoaded => &mut self.mode_loaded,
+            _ => &mut self.mode_instab,
+        }
     }
     pub fn diagram(&self) -> Diagram {
         match self.layer {
@@ -317,9 +341,12 @@ impl Default for Display {
             deform_mult: 1.0,
             diagram_mult: 1.0,
             values: true,
-            mode: 0,
+            mode_instab: 0,
+            mode_vib: 0,
+            mode_loaded: 0,
             mode_amp: 1.0,
             animate: true,
+            ribs: true,
         }
     }
 }
@@ -332,7 +359,6 @@ pub enum Pick {
 
 pub struct Palette {
     pub bg: Color32,
-    pub surface: Color32,
     pub beam: Color32,
     pub node: Color32,
     pub text: Color32,
@@ -356,7 +382,6 @@ impl Palette {
         if dark {
             Palette {
                 bg: t.view_bottom,
-                surface: t.surface,
                 beam: Color32::from_rgb(214, 220, 232),
                 node: Color32::from_rgb(214, 220, 232),
                 text: t.text,
@@ -376,7 +401,6 @@ impl Palette {
         } else {
             Palette {
                 bg: t.view_bottom,
-                surface: Color32::WHITE,
                 beam: Color32::from_rgb(30, 41, 59),
                 node: Color32::from_rgb(30, 41, 59),
                 text: t.text,
@@ -408,33 +432,13 @@ pub fn nice_step(x: f64) -> f64 {
     m * e
 }
 
-/// Couleur d'une échelle continue bleu ➡ cyan ➡ vert ➡ jaune ➡ rouge, t ∈ [0, 1].
-pub fn colormap(t: f64) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let stops: [(f64, [f64; 3]); 5] = [
-        (0.0, [49.0, 54.0, 149.0]),
-        (0.25, [69.0, 160.0, 210.0]),
-        (0.5, [120.0, 200.0, 110.0]),
-        (0.75, [250.0, 200.0, 60.0]),
-        (1.0, [215.0, 48.0, 39.0]),
-    ];
-    for w in stops.windows(2) {
-        let (t0, c0) = w[0];
-        let (t1, c1) = w[1];
-        if t <= t1 {
-            let u = (t - t0) / (t1 - t0);
-            let c: [u8; 3] = std::array::from_fn(|k| (c0[k] + u * (c1[k] - c0[k])) as u8);
-            return Color32::from_rgb(c[0], c[1], c[2]);
-        }
-    }
-    Color32::from_rgb(215, 48, 39)
-}
-
 /// Données nécessaires au dessin.
 pub struct SceneInput<'a> {
     pub model: &'a Model,
     pub results: Option<&'a StaticResults>,
     pub buckling: Option<&'a BucklingResults>,
+    pub vibrations: Option<&'a VibrationResults>,
+    pub loaded: Option<&'a VibrationResults>,
     pub disp: &'a Display,
     pub selection: Option<Pick>,
     pub hover: Option<Pick>,
@@ -442,6 +446,19 @@ pub struct SceneInput<'a> {
     pub threshold: f64,
     pub time: f64,
     pub dark: bool,
+}
+
+impl SceneInput<'_> {
+    /// Discrétisation et mode à dessiner pour la couche courante.
+    pub fn current_mode(&self) -> Option<(&Discretisation, &Mode)> {
+        let k = self.disp.mode_index();
+        match self.disp.layer {
+            Layer::Instab => self.buckling.and_then(|b| b.modes.get(k).map(|md| (&b.disc, md))),
+            Layer::Vibration => self.vibrations.and_then(|v| v.modes.get(k).map(|md| (&v.disc, md))),
+            Layer::VibLoaded => self.loaded.and_then(|v| v.modes.get(k).map(|md| (&v.disc, md))),
+            _ => None,
+        }
+    }
 }
 
 pub fn fmt4(v: f64) -> String {
@@ -620,12 +637,7 @@ pub fn build_scene(inp: &SceneInput, cam: &Camera, rect: Rect) -> Vec<Prim> {
         }
     }
 
-    // --- poutres (éventuellement colorées par la contrainte)
-    let stress_max = if disp.stress() {
-        inp.results.and_then(|r| stress::most_loaded(m, r, 40)).map(|c| c.point.sigma.abs())
-    } else {
-        None
-    };
+    // --- poutres
     for (i, b) in m.beams.iter().enumerate() {
         if !valid_nodes(b) {
             continue;
@@ -633,34 +645,11 @@ pub fn build_scene(inp: &SceneInput, cam: &Camera, rect: Rect) -> Vec<Prim> {
         let (pa, pb) = (proj(m.nodes[b.a].pos()), proj(m.nodes[b.b].pos()));
         let selected = inp.selection == Some(Pick::Beam(i));
         let hovered = inp.hover == Some(Pick::Beam(i));
-        let mut drawn = false;
-        if let (Some(smax), Some(r)) = (stress_max, inp.results) {
-            if smax > 0.0 && i < r.beams.len() && m.sections[b.section].fibres.is_some() {
-                let n = 24;
-                let l = r.beams[i].length;
-                for j in 0..n {
-                    let s0 = l * j as f64 / n as f64;
-                    let s1 = l * (j + 1) as f64 / n as f64;
-                    let sm = 0.5 * (s0 + s1);
-                    let se = stress::section_extremes(m, r, i, sm).unwrap();
-                    let v = se.max.sigma.abs().max(se.min.sigma.abs());
-                    prims.push(Prim::Line {
-                        a: proj(r.beams[i].point(s0)),
-                        b: proj(r.beams[i].point(s1)),
-                        w: 6.0,
-                        c: colormap(v / smax),
-                    });
-                }
-                drawn = true;
-            }
-        }
         if selected || hovered {
             let c = if selected { pal.select } else { pal.hover };
             prims.push(Prim::Line { a: pa, b: pb, w: 9.0, c: c.gamma_multiply(0.35) });
         }
-        if !drawn {
-            prims.push(Prim::Line { a: pa, b: pb, w: 3.0, c: if selected { pal.select } else { pal.beam } });
-        }
+        prims.push(Prim::Line { a: pa, b: pb, w: 3.0, c: if selected { pal.select } else { pal.beam } });
     }
 
     // --- déformée
@@ -685,29 +674,48 @@ pub fn build_scene(inp: &SceneInput, cam: &Camera, rect: Rect) -> Vec<Prim> {
         }
     }
 
-    // --- mode de flambement
-    if let (true, Some(bk)) = (disp.show_mode(), inp.buckling) {
-        if disp.mode < bk.modes.len() {
-            let amp = 0.07 * scale * disp.mode_amp * if disp.animate { (inp.time * 2.5).sin() } else { 1.0 };
-            for (bi, subs) in bk.sub_beams.iter().enumerate() {
-                if bi >= m.beams.len() || subs.is_empty() || !valid_nodes(&m.beams[bi]) {
-                    continue;
-                }
-                let shape = bk.mode_shape(disp.mode, bi, 4);
-                let b = &m.beams[bi];
-                let (pa, pb) = (m.nodes[b.a].pos(), m.nodes[b.b].pos());
-                let n = shape.len() - 1;
-                let pts: Vec<Pos2> = shape
-                    .iter()
-                    .enumerate()
-                    .map(|(j, u)| {
-                        let t = j as f64 / n as f64;
-                        let p = frame::add(pa, frame::scale(frame::sub(pb, pa), t));
-                        proj(frame::add(p, frame::scale(*u, amp)))
-                    })
-                    .collect();
-                prims.push(Prim::Path { pts, w: 2.4, c: pal.mode, dashed: false });
+    // --- mode propre (instabilité ou vibration)
+    if let Some((disc, md)) = inp.current_mode() {
+        // instabilité : déformée fixe (équilibre voisin) ; vibration : oscillation animée
+        let wave = if disp.animate && disp.layer != Layer::Instab { (inp.time * 2.5).sin() } else { 1.0 };
+        let amp = 0.07 * scale * disp.mode_amp * wave;
+        for (bi, subs) in disc.sub_beams.iter().enumerate() {
+            if bi >= m.beams.len() || subs.is_empty() || !valid_nodes(&m.beams[bi]) {
+                continue;
             }
+            let per_sub = 4;
+            let shape = disc.shape_along(&md.shape, bi, per_sub);
+            let b = &m.beams[bi];
+            let (pa, pb) = (m.nodes[b.a].pos(), m.nodes[b.b].pos());
+            let n = shape.len() - 1;
+            let at = |j: usize| {
+                let t = j as f64 / n as f64;
+                let p = frame::add(pa, frame::scale(frame::sub(pb, pa), t));
+                frame::add(p, frame::scale(shape[j], amp))
+            };
+            let pts: Vec<Pos2> = (0..=n).map(|j| proj(at(j))).collect();
+            // rotation de torsion : nervure selon x2 tournée de θ1 autour de x1
+            if disp.ribs {
+                let twist = disc.twist_along(&md.shape, bi, per_sub);
+                let tmax = twist.iter().fold(0.0f64, |a, &v| a.max(v.abs()));
+                if tmax * amp.abs() > 1e-3 {
+                    let axes = frame::local_axes(pa, pb, b.psi_deg);
+                    let half = 0.025 * scale;
+                    let step = (n / 16).max(1);
+                    for j in (0..=n).step_by(step) {
+                        let th = (twist[j] * amp).clamp(-1.2, 1.2);
+                        let dir = frame::add(frame::scale(axes[1], th.cos()), frame::scale(axes[2], th.sin()));
+                        let c = at(j);
+                        prims.push(Prim::Line {
+                            a: proj(frame::add(c, frame::scale(dir, -half))),
+                            b: proj(frame::add(c, frame::scale(dir, half))),
+                            w: 1.6,
+                            c: pal.mode.gamma_multiply(0.75),
+                        });
+                    }
+                }
+            }
+            prims.push(Prim::Path { pts, w: 2.4, c: pal.mode, dashed: false });
         }
     }
 
@@ -862,7 +870,24 @@ pub fn build_scene(inp: &SceneInput, cam: &Camera, rect: Rect) -> Vec<Prim> {
         }
     }
 
-    // --- nœuds
+    // --- articulations internes : rond creux sur la poutre, au ras du nœud (rotation de flexion libérée)
+    for b in m.beams.iter().filter(|b| valid_nodes(b)) {
+        let (pa, pb) = (proj(m.nodes[b.a].pos()), proj(m.nodes[b.b].pos()));
+        let len = (pb - pa).length();
+        if len < 30.0 {
+            continue;
+        }
+        let u = (pb - pa) / len;
+        for (end, p0, dir) in [(0usize, pa, u), (1, pb, -u)] {
+            let rel = b.releases[end];
+            if rel[4] || rel[5] {
+                prims.push(Prim::Circle { c: p0 + dir * 9.0, r: 4.2, fill: pal.bg, stroke: Stroke::new(1.8_f32, pal.beam) });
+            }
+        }
+    }
+
+    // --- nœuds : point plein = assemblage rigide ; le rond creux est réservé aux articulations
+    let show_supports = disp.supports;
     for (i, n) in m.nodes.iter().enumerate() {
         let p = proj(n.pos());
         let selected = inp.selection == Some(Pick::Node(i)) || inp.pending_beam_start == Some(i);
@@ -871,7 +896,10 @@ pub fn build_scene(inp: &SceneInput, cam: &Camera, rect: Rect) -> Vec<Prim> {
             let c = if selected { pal.select } else { pal.hover };
             prims.push(Prim::Circle { c: p, r: 10.0, fill: c.gamma_multiply(0.25), stroke: Stroke::new(1.5_f32, c) });
         }
-        prims.push(Prim::Circle { c: p, r: 4.6, fill: pal.surface, stroke: Stroke::new(2.0_f32, if selected { pal.select } else { pal.node }) });
+        let pinned = show_supports && support_hinge(n);
+        if !pinned {
+            prims.push(Prim::Circle { c: p, r: 3.6, fill: if selected { pal.select } else { pal.node }, stroke: Stroke::NONE });
+        }
     }
 
     // --- numéros
@@ -924,31 +952,29 @@ pub fn build_scene(inp: &SceneInput, cam: &Camera, rect: Rect) -> Vec<Prim> {
         }
     }
 
-    // --- légende des contraintes
-    if let Some(smax) = stress_max {
-        let x0 = rect.min.x + 22.0;
-        let y0 = rect.min.y + 160.0;
-        let h = 180.0;
-        let n = 32;
-        for j in 0..n {
-            let t0 = j as f32 / n as f32;
-            let t1 = (j + 1) as f32 / n as f32;
-            prims.push(Prim::Poly {
-                pts: vec![
-                    Pos2::new(x0, y0 + h * (1.0 - t1)),
-                    Pos2::new(x0 + 14.0, y0 + h * (1.0 - t1)),
-                    Pos2::new(x0 + 14.0, y0 + h * (1.0 - t0)),
-                    Pos2::new(x0, y0 + h * (1.0 - t0)),
-                ],
-                fill: colormap(t0 as f64 + 0.5 / n as f64),
-            });
-        }
-        prims.push(Prim::Text { pos: Pos2::new(x0, y0 - 10.0), text: "|σ11| max dans la section".into(), size: 11.5, color: pal.text, anchor: Align2::LEFT_BOTTOM, bg: None });
-        prims.push(Prim::Text { pos: Pos2::new(x0 + 20.0, y0), text: fmt4(smax), size: 12.0, color: pal.text, anchor: Align2::LEFT_CENTER, bg: Some(pal.label_bg) });
-        prims.push(Prim::Text { pos: Pos2::new(x0 + 20.0, y0 + h / 2.0), text: fmt4(smax / 2.0), size: 12.0, color: pal.text, anchor: Align2::LEFT_CENTER, bg: Some(pal.label_bg) });
-        prims.push(Prim::Text { pos: Pos2::new(x0 + 20.0, y0 + h), text: "0".into(), size: 12.0, color: pal.text, anchor: Align2::LEFT_CENTER, bg: Some(pal.label_bg) });
-    }
     prims
+}
+
+/// Appui libre en rotation (au moins une rotation non bloquée) : dessiné avec un rond creux.
+pub fn support_hinge(n: &Node) -> bool {
+    n.is_supported() && n.restraint[3..].iter().any(|r| r.is_none())
+}
+
+/// Libellé lisible d'une liaison non standard : ddl libres (ou bloqués s'ils sont moins nombreux).
+pub fn restraint_label(r: &[Option<f64>; 6]) -> String {
+    let free: Vec<&str> = (0..6).filter(|&k| r[k].is_none()).map(|k| DOF_NAMES[k]).collect();
+    let fixed: Vec<String> = (0..6)
+        .filter_map(|k| match r[k] {
+            Some(v) if v != 0.0 => Some(format!("{}=δ", DOF_NAMES[k])),
+            Some(_) => Some(DOF_NAMES[k].to_string()),
+            None => None,
+        })
+        .collect();
+    if free.len() <= fixed.len() {
+        format!("libre : {}", free.join(" "))
+    } else {
+        format!("bloqué : {}", fixed.join(" "))
+    }
 }
 
 fn draw_support(prims: &mut Vec<Prim>, cam: &Camera, rect: Rect, n: &Node, pal: &Palette, _unit: &str) {
@@ -986,12 +1012,13 @@ fn draw_support(prims: &mut Vec<Prim>, cam: &Camera, rect: Rect, n: &Node, pal: 
             let tri = [p + down * 4.0, p + down * h + side * 10.0, p + down * h - side * 10.0];
             prims.push(Prim::Path { pts: vec![tri[0], tri[1], tri[2], tri[0]], w: 2.0, c, dashed: false });
             hatch(prims, p + down * h, 14.0);
-            prims.push(Prim::Circle { c: p, r: 5.0, fill: Color32::TRANSPARENT, stroke: Stroke::new(2.0_f32, c) });
+            prims.push(Prim::Circle { c: p, r: 5.0, fill: pal.bg, stroke: Stroke::new(2.0_f32, c) });
             if kind == SupportKind::Rotule3D {
                 prims.push(Prim::Circle { c: p, r: 8.0, fill: Color32::TRANSPARENT, stroke: Stroke::new(1.2_f32, c) });
             }
         }
         SupportKind::AppuiPlanOXY | SupportKind::AppuiPlanOYZ | SupportKind::AppuiPlanOXZ => {
+            prims.push(Prim::Circle { c: p, r: 5.0, fill: pal.bg, stroke: Stroke::new(2.0_f32, c) });
             let h = 14.0;
             let tri = [p + down * 4.0, p + down * h + side * 9.0, p + down * h - side * 9.0];
             prims.push(Prim::Path { pts: vec![tri[0], tri[1], tri[2], tri[0]], w: 2.0, c, dashed: false });
@@ -1001,18 +1028,14 @@ fn draw_support(prims: &mut Vec<Prim>, cam: &Camera, rect: Rect, n: &Node, pal: 
             hatch(prims, p + down * (h + 7.0), 14.0);
         }
         _ => {
-            let code: String = n
-                .restraint
-                .iter()
-                .map(|r| match r {
-                    Some(v) if *v != 0.0 => 'δ',
-                    Some(_) => '0',
-                    None => '1',
-                })
-                .collect();
+            // liaison non standard : losange + ddl en clair ; rond creux si une rotation est libre
+            if support_hinge(n) {
+                prims.push(Prim::Circle { c: p, r: 5.0, fill: pal.bg, stroke: Stroke::new(2.0_f32, c) });
+            }
             let q = p + down * 14.0;
             prims.push(Prim::Poly { pts: vec![q - side * 6.0, q - down * 6.0, q + side * 6.0, q + down * 6.0], fill: c });
-            prims.push(Prim::Text { pos: q + down * 10.0, text: code, size: 11.0, color: c, anchor: Align2::CENTER_CENTER, bg: Some(pal.label_bg) });
+            let label = restraint_label(&n.restraint);
+            prims.push(Prim::Text { pos: q + down * 10.0, text: label, size: 11.0, color: c, anchor: Align2::CENTER_CENTER, bg: Some(pal.label_bg) });
         }
     }
     if n.restraint.iter().any(|r| matches!(r, Some(v) if *v != 0.0)) && kind != SupportKind::NonStandard {
@@ -1089,8 +1112,23 @@ mod tests {
     }
 
     #[test]
+    fn restraint_labels_are_readable() {
+        let f = Some(0.0);
+        assert_eq!(restraint_label(&[None, f, f, f, f, None]), "libre : UX WZ");
+        assert_eq!(restraint_label(&[f, None, None, None, None, None]), "bloqué : UX");
+        assert_eq!(restraint_label(&[Some(2.0), None, None, None, None, None]), "bloqué : UX=δ");
+        // rond creux (articulation) seulement si une rotation est libre
+        let mut n = Node::new(0.0, 0.0, 0.0);
+        n.restraint = [f; 6];
+        assert!(!support_hinge(&n));
+        n.restraint[5] = None;
+        assert!(support_hinge(&n));
+        assert!(!support_hinge(&Node::new(0.0, 0.0, 0.0)));
+    }
+
+    #[test]
     fn fit_keeps_structure_inside_view() {
-        let m = crate::examples::build(4);
+        let m = crate::examples::build(8);
         let mut c = Camera::default();
         c.preset(ViewPreset::Iso);
         c.fit(&m, rect());
@@ -1102,7 +1140,7 @@ mod tests {
 
     #[test]
     fn pick_finds_nodes_then_beams() {
-        let m = crate::examples::build(1);
+        let m = crate::examples::build(5);
         let mut c = Camera::default();
         c.fit(&m, rect());
         let p0 = c.project(rect(), m.nodes[0].pos());
@@ -1123,6 +1161,8 @@ mod tests {
             model: &m,
             results: Some(&r),
             buckling: None,
+            vibrations: None,
+            loaded: None,
             disp: &disp,
             selection: Some(Pick::Beam(0)),
             hover: None,

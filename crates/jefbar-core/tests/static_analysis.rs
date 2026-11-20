@@ -2,7 +2,7 @@
 //!
 //! Convention des efforts intérieurs (cours actuel) : torseur des actions de la partie aval
 //! (s' > s) sur la partie amont, réduit en G, projeté sur (x1, x2, x3).
-//! σ11 = N/S − Mf3·x2/J2 + Mf2·x3/J3 ; N > 0 en traction.
+//! N > 0 en traction.
 
 use approx::assert_relative_eq;
 use jefbar_core::analysis::{solve, SolveError};
@@ -24,7 +24,7 @@ fn base(nodes: Vec<Node>, beams: Vec<(usize, usize)>) -> Model {
         name: "test".into(),
         units: Units::default(),
         materials: vec![Material { name: "acier".into(), e: E, nu: NU, gamma: 7.85e-5 }],
-        sections: vec![Section { name: "s".into(), area: A, j2: J2, j3: J3, it: IT, material: 0, fibres: None }],
+        sections: vec![Section { name: "s".into(), area: A, j2: J2, j3: J3, it: IT, material: 0 }],
         nodes,
         beams: beams.into_iter().map(|(a, b)| Beam::new(a, b, 0)).collect(),
         loads: Loads::default(),
