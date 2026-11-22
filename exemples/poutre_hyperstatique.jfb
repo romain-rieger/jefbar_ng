@@ -1,0 +1,144 @@
+{
+  "format": "jefbar-ng",
+  "version": 1,
+  "model": {
+    "name": "poutre_hyperstatique",
+    "units": {
+      "force": "N",
+      "length": "mm"
+    },
+    "materials": [
+      {
+        "name": "ACIER",
+        "e": 210000.0,
+        "nu": 0.3,
+        "gamma": 7.7e-05
+      }
+    ],
+    "sections": [
+      {
+        "name": "RECT 25x8",
+        "area": 200.0,
+        "j2": 10416.666666666666,
+        "j3": 1066.6666666666667,
+        "it": 3407.258,
+        "material": 0
+      }
+    ],
+    "nodes": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "x": 400.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          null,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      },
+      {
+        "x": 800.0,
+        "y": 0.0,
+        "z": 0.0,
+        "restraint": [
+          null,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          null
+        ]
+      }
+    ],
+    "beams": [
+      {
+        "a": 0,
+        "b": 1,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "section": 0,
+        "psi_deg": 0.0,
+        "releases": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ]
+      }
+    ],
+    "loads": {
+      "nodal": [
+        {
+          "node": 1,
+          "values": [
+            0.0,
+            -100.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "distributed": []
+    }
+  },
+  "self_weight": "Ignore",
+  "threshold": 1e-09,
+  "buckling_modes": 6,
+  "buckling_subdivisions": 32,
+  "vibration_modes": 6,
+  "load_fraction": 0.5,
+  "run_instability": false,
+  "run_dynamics": false
+}
