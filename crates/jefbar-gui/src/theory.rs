@@ -1,246 +1,339 @@
-//! Page « Théorie » : rappels théoriques et formalisme du calcul (repris de NOTICE.md, partie B).
-//!
-//! Balisage minimal des textes : `## ` titre, `$ ` ligne de formule (lignes consécutives
-//! regroupées), `- ` puce, ligne vide = fin de paragraphe.
+//! Page « Théorie » : affiche directement les parties B (théorie) et C (exemples résolus) de
+//! NOTICE.md, intégrée à la compilation (voir `notice`). Les formules `$$ … $$` sont mises en
+//! page par le module `math`. Seules les figures sont propres au logiciel : PNG générés par
+//! tools/figures_notice à côté des SVG de la notice.
 
 use crate::app::App;
+use crate::math;
+use crate::notice::{self, Block};
 use crate::theme;
 use crate::ui;
-use eframe::egui::{self, CornerRadius, Margin, RichText, Stroke, Ui};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, RichText, Stroke, TextFormat, Ui};
 use egui_phosphor::regular as ic;
 
-pub const CHAPTERS: [(&str, &str, &str); 4] = [
-    (ic::CHART_BAR, "Statique", STATIQUE),
-    (ic::WAVE_SINE, "Instabilité", INSTABILITE),
-    (ic::WAVEFORM, "Dynamique", VIBRATIONS),
-    (ic::CHART_LINE_DOWN, "Statique ↔ dynamique", LIEN),
+const ICONS: [&str; 5] = [ic::CHART_BAR, ic::WAVE_SINE, ic::WAVEFORM, ic::CALCULATOR, ic::LIST_BULLETS];
+
+/// Figures de la notice, en PNG (générées par tools/figures_notice).
+const FIGURES: [(&str, &[u8]); 9] = [
+    ("fig_reperes", include_bytes!("../assets/figures/fig_reperes.png")),
+    ("fig_efforts_interieurs", include_bytes!("../assets/figures/fig_efforts_interieurs.png")),
+    ("fig_element_hermite", include_bytes!("../assets/figures/fig_element_hermite.png")),
+    ("fig_poteau_deforme", include_bytes!("../assets/figures/fig_poteau_deforme.png")),
+    ("fig_flambement_cl", include_bytes!("../assets/figures/fig_flambement_cl.png")),
+    ("fig_deversement", include_bytes!("../assets/figures/fig_deversement.png")),
+    ("fig_exemple_poutre", include_bytes!("../assets/figures/fig_exemple_poutre.png")),
+    ("fig_exemple_resultats", include_bytes!("../assets/figures/fig_exemple_resultats.png")),
+    ("fig_flambement_ritz", include_bytes!("../assets/figures/fig_flambement_ritz.png")),
 ];
 
-const STATIQUE: &str = "\
-## Hypothèses
-- Poutres droites à section constante, reliées en des nœuds ; assemblage rigide sauf relâchement (ddl interne).
-- Théorie de Navier-Bernoulli : sections planes et perpendiculaires à la fibre moyenne ; déformation d'effort tranchant négligée.
-- Matériau élastique linéaire isotrope (E, ν, G = E / 2(1+ν)) ; petites perturbations.
-- x2, x3 axes principaux d'inertie ; centre de torsion en G ; torsion de Saint-Venant (gauchissement libre).
+#[cfg(test)]
+pub fn has_figure(name: &str) -> bool {
+    FIGURES.iter().any(|(n, _)| *n == name)
+}
 
-Sous ces hypothèses, la méthode des déplacements donne la solution exacte de la théorie des poutres : discrétiser une poutre ne change pas les résultats.
-
-## Repère local
-$ x1 = AB / |AB|      x3⁰ = x1 ∧ x2⁰
-$ x2⁰ = Z ∧ x1 / |Z ∧ x1|   (Y si x1 ∥ Z)
-$ x2 = cos ψ x2⁰ + sin ψ x3⁰
-$ x3 = −sin ψ x2⁰ + cos ψ x3⁰
-
-## Cinématique et comportement
-$ θ3 = u2'      θ2 = −u3'      ε11 = u1' − x2 u2'' − x3 u3''
-$ N = ES u1'          Mt = GI θ1'
-$ Mf2 = EJ3 θ2' = −EJ3 u3''      Mf3 = EJ2 θ3' = EJ2 u2''
-avec J2 = ∫x2² dS (flexion dans le plan (x1,x2), moment Mf3) et J3 = ∫x3² dS (flexion dans le plan (x1,x3), moment Mf2).
-
-Efforts intérieurs : torseur des actions de la partie aval sur la partie amont, réduit en G. N > 0 en traction.
-
-## Équilibre local
-$ dR/ds + p = 0          dM_G/ds + x1 ∧ R = 0
-$ N' + p1 = 0     T2' + p2 = 0     T3' + p3 = 0
-$ Mt' = 0          Mf2' − T3 = 0    Mf3' + T2 = 0
-$ ES u1'' = −p1          GI θ1'' = 0
-$ EJ2 u2'''' = p2        EJ3 u3'''' = p3
-
-## Méthode des déplacements
-Chaque poutre a 12 ddl locaux (u1, u2, u3, θ1, θ2, θ3 en A puis en B). Les fonctions de forme (linéaires pour u1 et θ1, cubiques d'Hermite pour u2 et u3) sont des solutions exactes des équations homogènes :
-$ f = k q − f⁰
-$ traction : ES/L [1 −1 ; −1 1]
-$ torsion  : GI/L [1 −1 ; −1 1]
-$ flexion (u2, θ3) : EJ2/L³ ×
-$   [ 12    6L    −12    6L  ]
-$   [ 6L    4L²   −6L    2L² ]
-$   [ −12   −6L    12    −6L ]
-$   [ 6L    2L²   −6L    4L² ]
-f⁰ : forces nodales équivalentes (opposées aux réactions de la poutre bi-encastrée sous la charge répartie), exactes. Pour p uniforme : pL/2 et ±pL²/12.
-
-Assemblage en repère global (Kₑ = T^T k T), puis partage ddl libres (L) / imposés (I) :
-$ K_LL U_L = F_L − K_LI U_I
-$ R_I = K_IL U_L + K_II U_I − F_I
-K_LL est factorisée par Cholesky ; un pivot nul signale un mécanisme (nœud et ddl indiqués).
-
-## Degrés de liberté internes
-Condensation statique des ddl libérés (c) sur les ddl conservés (r) :
-$ k* = k_rr − k_rc k_cc⁻¹ k_cr
-$ q_c = k_cc⁻¹ (f⁰_c − k_cr q_r)
-
-## Post-traitement
-$ N = −F_A1 − Q1      T2 = −F_A2 − Q2
-$ T3 = −F_A3 − Q3     Mt = −M_A1
-$ Mf2 = −M_A2 − s F_A3 − I3
-$ Mf3 = −M_A3 + s F_A2 + I2
-avec Qk = ∫₀ˢ pk dt et Ik = ∫₀ˢ (s − t) pk dt. Moments extrêmes en travée là où T2 (pour Mf3) ou T3 (pour Mf2) s'annule.
-";
-
-const INSTABILITE: &str = "\
-## Critère statique (bifurcation)
-On cherche le plus petit multiplicateur λ du chargement pour lequel il existe, au voisinage de l'équilibre fondamental, un autre équilibre (fléchi, ou fléchi et tordu). L'équilibre est écrit sur la configuration déformée : l'énergie potentielle au second ordre fait apparaître la rigidité géométrique K_G, proportionnelle aux efforts intérieurs du calcul statique.
-$ (K + λ K_G) φ = 0
-$ charge critique = λ1 × chargement appliqué
-
-## Énergie du second ordre
-$ ½ φ^T K_G φ = ½ ∫ N (u2'² + u3'² + Ip/S θ1'²) ds
-$             + ∫ (Mf2 u2'' + Mf3 u3'') θ1 ds
-- Terme en N : flambement par flexion (et terme de Wagner N·Ip/S pour la torsion, Ip = J2 + J3).
-- Termes en Mf2, Mf3 : couplage flexion latérale – torsion par le moment, responsable du déversement. Ils traduisent la projection du moment sur les axes tournés de la section : EJ3 u3'' + Mf3 θ1 = 0 et GI θ1'' = Mf3 u3''.
-
-## Flambement d'Euler (poteau, J la plus faible)
-$ articulé–articulé : F_c = π² EJ / L²
-$ encastré–articulé : F_c = 20,19 EJ / L²
-$ encastré–encastré : F_c = 4 π² EJ / L²
-$ encastré–libre    : F_c = π² EJ / 4L²
-encastré–articulé : 20,19 = 2,0458 π², assimilé à 2π² dans le sens de la sécurité.
-Avec des appuis élastiques, F_c = m π² EJ / L² avec ¼ ≤ m ≤ 4 : les conditions aux limites réelles pèsent beaucoup.
-
-## Déversement d'une lame rectangulaire (sans gauchissement)
-- Moment uniforme, extrémités libres en rotation :
-$ M_cr = (π / L) √(E Jz G Jt)
-- Moment uniforme, extrémités bloquées (banc du TP) :
-$ M_cr = (2π / L) √(E Jz G Jt)
-- Charge centrée à mi-portée, appuis à fourche :
-$ P_cr = 16,94 √(E Jz G Jt) / L²
-- Console, charge en bout (Prandtl–Michell) :
-$ P_cr = 4,013 √(E Jz G Jt) / L²
-Jz : inertie de flexion latérale (J3 ici), Jt = h e³/3 pour une lame mince. Banc du TP : lame 3 × 30 mm, L = 800 mm, bras de levier 310 mm, d'où F_c = M_cr / 310 mm ≈ 449 N.
-
-## Mise en œuvre
-- Calcul statique sous le chargement de référence : N, Mf2, Mf3 dans chaque poutre.
-- Chaque poutre est subdivisée (32 sous-éléments par défaut) ; K_G est intégrée par quadrature de Gauss.
-- Avec K = L L^T (Cholesky) : A y = μ y, A = L⁻¹ (−K_G) L⁻^T, μ = 1/λ, φ = L⁻^T y.
-- Erreur sur λ : en 1/n⁴ pour le flambement par flexion, en 1/n² dès que la torsion intervient (< 0,2 % avec n = 32).
-- Nature du mode d'après la répartition de son énergie de déformation : flexion seule (flambement) ou flexion + torsion (déversement).
-
-Limites : section bisymétrique, gauchissement libre (sections pleines), charges appliquées au centre de gravité (l'effet de la hauteur du point d'application n'est pas pris en compte), structure parfaite, matériau élastique.
-";
-
-const VIBRATIONS: &str = "\
-## Vibrations libres
-Petits mouvements autour de l'équilibre non chargé, sans amortissement : u(t) = φ cos ωt.
-$ M ü + K u = 0  ⇒  (K − ω² M) φ = 0      f = ω / 2π
-
-## Matrice de masse cohérente
-Mêmes fonctions de forme que pour la rigidité :
-$ m = ∫ ρ [ S (N1^T N1 + N2^T N2 + N3^T N3)
-$           + Ip Nθ^T Nθ ] ds
-$ flexion (u2, θ3) : ρSL/420 ×
-$   [ 156    22L    54     −13L ]
-$   [ 22L    4L²    13L    −3L² ]
-$   [ 54     13L    156    −22L ]
-$   [ −13L   −3L²   −22L   4L²  ]
-$ traction : ρSL/6 [2 1 ; 1 2]
-$ torsion  : ρ Ip L/6 [2 1 ; 1 2]
-L'inertie de rotation des sections est négligée en flexion (cohérent avec Navier-Bernoulli).
-
-La masse volumique se déduit du poids volumique saisi : ρ = ρg / g, avec g exprimé dans l'unité de longueur du modèle (9806,65 mm/s², 9,80665 m/s²). Les unités restent cohérentes : en N et mm, ρ est en t/mm³ ; en kN et m, en t/m³.
-
-## Fréquences de référence (poutre de Navier-Bernoulli)
-$ bi-articulée : fn = n² π / (2L²) · √(EJ / ρS)
-$ console      : f1 = 1,8751² / (2π L²) · √(EJ / ρS)
-$ bi-encastrée : f1 = 4,7300² / (2π L²) · √(EJ / ρS)
-
-## Mise en œuvre
-Même subdivision et même résolution que l'instabilité, avec M à la place de −K_G : A = L⁻¹ M L⁻^T, μ = 1/ω².
-";
-
-const LIEN: &str = "\
-## Deux critères de stabilité
-- Critère statique (bifurcation, Euler) : existe-t-il un équilibre voisin ? On résout (K + λ K_G) φ = 0. C'est l'approche du TP, où la charge est appliquée lentement.
-- Critère dynamique (Lyapunov, Ziegler) : une petite perturbation autour de l'équilibre chargé reste-t-elle bornée ? On étudie les vibrations sous la charge Λ :
-$ (K + Λ K_G − ω² M) φ = 0
-Tant que K + Λ K_G est définie positive, toutes les fréquences sont réelles : l'équilibre est stable. Quand Λ atteint λ1, la plus basse fréquence s'annule (ω1 → 0) : perte de raideur selon le mode d'instabilité. Pour des charges conservatives (poids, forces de direction fixe), les deux critères donnent la même charge critique. Pour des forces suiveuses (non conservatives), seul le critère dynamique est valable (flottement) : ce cas n'est pas traité ici.
-
-## Poteau bi-articulé : relation exacte
-Les modes de vibration et le mode de flambement sont la même demi-sinusoïde ; en reportant dans l'équation du mouvement :
-$ EJ v'''' + P v'' + ρS v̈ = 0
-$ ⇒  ω² = ω0² (1 − P / P_cr)
-La courbe (f1/f0)² en fonction de P/P_cr est une droite qui coupe l'axe en P = P_cr. Pour d'autres conditions aux limites, les deux familles de modes diffèrent un peu et la courbe s'écarte légèrement de la droite.
-
-## Déversement : couplage de deux modes
-À vide, le premier mode est la flexion latérale seule (ωb) ; la torsion seule a une fréquence ωt bien plus élevée. Le moment M couple les deux :
-$ (ωb² − ω²)(ωt² − ω²) = (M / M_cr)² ωb² ωt²
-$ ⇒  ω1² ≈ ωb² (1 − (M / M_cr)²)    si ωt ≫ ωb
-La courbe est alors une parabole et non une droite, et le mode sous charge mêle flexion latérale et torsion : le panneau « Dynamique » le montre sur la lame du banc de déversement.
-
-## Intérêt pratique
-Mesurer la fréquence propre sous charges croissantes et extrapoler à f = 0 donne la charge critique sans atteindre l'instabilité. C'est la méthode de corrélation vibratoire (VCT), le pendant dynamique du tracé de Southwell utilisé avec les mesures statiques force–déplacement du TP.
-";
+/// Chapitres analysés une seule fois.
+fn chapters() -> &'static [Vec<Block>] {
+    static CHAPTERS: std::sync::OnceLock<Vec<Vec<Block>>> = std::sync::OnceLock::new();
+    CHAPTERS.get_or_init(|| (0..notice::CHAPTER_BOUNDS.len()).map(|i| notice::parse(notice::chapter(i).unwrap_or(""))).collect())
+}
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let th = ui::t(ui);
-    let options: Vec<(usize, String, &str)> = CHAPTERS.iter().enumerate().map(|(i, (ic, t, _))| (i, format!("{ic}  {t}"), "")).collect();
-    let opts: Vec<(usize, &str, &str)> = options.iter().map(|(i, t, d)| (*i, t.as_str(), *d)).collect();
-    let mut page = app.theory_page.min(CHAPTERS.len() - 1);
+    let narrow = ui.available_width() < 520.0;
+    let labels: Vec<(usize, String)> = notice::CHAPTER_BOUNDS
+        .iter()
+        .enumerate()
+        .map(|(i, (t, _, _))| (i, if narrow { t.to_string() } else { format!("{}  {t}", ICONS[i]) }))
+        .collect();
+    let opts: Vec<(usize, &str, &str)> = labels.iter().map(|(i, t)| (*i, t.as_str(), "")).collect();
+    let mut page = app.theory_page.min(notice::CHAPTER_BOUNDS.len() - 1);
     ui::segmented(ui, &mut page, &opts, true);
     app.theory_page = page;
     ui.add_space(8.0);
-    let (_, _, text) = CHAPTERS[page];
-    render(ui, text, &th);
-}
-
-/// Rendu du balisage minimal.
-pub fn render(ui: &mut Ui, text: &str, th: &theme::Theme) {
-    let mut para = String::new();
-    let mut formulas: Vec<&str> = Vec::new();
-    let flush_para = |ui: &mut Ui, para: &mut String| {
-        if !para.is_empty() {
-            ui.add(egui::Label::new(RichText::new(para.trim()).size(13.5).color(th.text)).wrap());
-            ui.add_space(4.0);
-            para.clear();
-        }
-    };
-    let flush_formulas = |ui: &mut Ui, f: &mut Vec<&str>| {
-        if !f.is_empty() {
-            egui::Frame::new()
-                .fill(th.surface2)
-                .stroke(Stroke::new(1.0_f32, th.border))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(12, 8))
-                .outer_margin(Margin { left: 0, right: 0, top: 2, bottom: 8 })
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).auto_shrink([false, true]).show(ui, |ui| {
-                        for l in f.iter() {
-                            ui.add(egui::Label::new(RichText::new(*l).monospace().size(12.5).color(th.text)).extend());
-                        }
-                    });
-                });
-            f.clear();
-        }
-    };
-    for line in text.lines() {
-        if let Some(t) = line.strip_prefix("## ") {
-            flush_para(ui, &mut para);
-            flush_formulas(ui, &mut formulas);
-            ui.add_space(6.0);
-            ui.label(RichText::new(t).font(theme::semibold(15.5)).color(th.accent));
-            ui.add_space(2.0);
-        } else if let Some(f) = line.strip_prefix("$ ") {
-            flush_para(ui, &mut para);
-            formulas.push(f);
-        } else if let Some(b) = line.strip_prefix("- ") {
-            flush_para(ui, &mut para);
-            flush_formulas(ui, &mut formulas);
-            ui.horizontal_top(|ui| {
-                ui.label(RichText::new("•").color(th.accent));
-                ui.add(egui::Label::new(RichText::new(b).size(13.5).color(th.text)).wrap());
-            });
-        } else if line.trim().is_empty() {
-            flush_para(ui, &mut para);
-            flush_formulas(ui, &mut formulas);
-        } else {
-            flush_formulas(ui, &mut formulas);
-            if !para.is_empty() {
-                para.push(' ');
-            }
-            para.push_str(line);
+    match chapters().get(page) {
+        Some(blocks) if !blocks.is_empty() => render_blocks(ui, blocks, &th, page),
+        _ => {
+            ui.label(RichText::new("Chapitre introuvable dans NOTICE.md.").color(th.danger));
         }
     }
-    flush_para(ui, &mut para);
-    flush_formulas(ui, &mut formulas);
+    zoom_window(ui.ctx(), &th);
+}
+
+// ------------------------------------------------------------------ texte
+
+const SIZE: f32 = 13.5;
+
+/// Lettres en exposant absentes des polices : (caractère, lettre affichée en exposant).
+const MODIFIERS: [(char, &str); 2] = [('ᵀ', "T"), ('ᴸ', "L")];
+
+/// Texte avec `**gras**`, `*italique*`, `code` ; `\*` = astérisque.
+fn rich(text: &str, size: f32, color: Color32, th: &theme::Theme) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let (mut bold, mut italic) = (false, false);
+    let mut buf = String::new();
+    let fmt = |bold: bool, italic: bool, small: bool| {
+        let s = if small { size * 0.72 } else { size };
+        let font = if bold { theme::semibold(s) } else { FontId::proportional(s) };
+        TextFormat {
+            font_id: font,
+            color: if bold { th.text } else { color },
+            italics: italic,
+            valign: if small { egui::Align::TOP } else { egui::Align::BOTTOM },
+            ..Default::default()
+        }
+    };
+    let flush = |job: &mut egui::text::LayoutJob, buf: &mut String, bold: bool, italic: bool| {
+        if !buf.is_empty() {
+            job.append(buf, 0.0, fmt(bold, italic, false));
+            buf.clear();
+        }
+    };
+    let chars: Vec<char> = text.chars().collect();
+    let mut k = 0;
+    while k < chars.len() {
+        let c = chars[k];
+        if c == '\\' && chars.get(k + 1) == Some(&'*') {
+            buf.push('*');
+            k += 2;
+        } else if c == '*' && chars.get(k + 1) == Some(&'*') {
+            flush(&mut job, &mut buf, bold, italic);
+            bold = !bold;
+            k += 2;
+        } else if c == '*' {
+            flush(&mut job, &mut buf, bold, italic);
+            italic = !italic;
+            k += 1;
+        } else if c == '`' {
+            k += 1;
+        } else if let Some((_, sup)) = MODIFIERS.iter().find(|(m, _)| *m == c) {
+            flush(&mut job, &mut buf, bold, italic);
+            job.append(sup, 0.0, fmt(bold, italic, true));
+            k += 1;
+        } else {
+            buf.push(c);
+            k += 1;
+        }
+    }
+    flush(&mut job, &mut buf, bold, italic);
+    job
+}
+
+fn text(ui: &mut Ui, s: &str, size: f32, color: Color32, th: &theme::Theme) {
+    let mut job = rich(s, size, color, th);
+    job.wrap.max_width = ui.available_width();
+    ui.add(egui::Label::new(job).wrap());
+}
+
+// ------------------------------------------------------------------ blocs
+
+fn render_blocks(ui: &mut Ui, blocks: &[Block], th: &theme::Theme, salt: usize) {
+    for (k, b) in blocks.iter().enumerate() {
+        match b {
+            Block::Title(t) => {
+                ui.add_space(10.0);
+                ui.label(RichText::new(t).font(theme::semibold(16.0)).color(th.accent));
+                ui.add_space(2.0);
+            }
+            Block::Sub(t) => {
+                ui.add_space(6.0);
+                ui.label(RichText::new(t).font(theme::semibold(14.5)).color(th.text));
+                ui.add_space(1.0);
+            }
+            Block::Para(p) => {
+                text(ui, p, SIZE, th.text, th);
+                ui.add_space(4.0);
+            }
+            Block::Item(n, p) => {
+                ui.horizontal_top(|ui| {
+                    ui.label(RichText::new(n.as_deref().unwrap_or("•")).color(th.accent).size(SIZE));
+                    text(ui, p, SIZE, th.text, th);
+                });
+            }
+            Block::Math(tex) => formula(ui, tex, th),
+            Block::Note(title, paras) => note(ui, title, paras, th),
+            Block::Fold(title, body) => {
+                ui.add_space(2.0);
+                egui::Frame::new()
+                    .fill(th.surface2)
+                    .stroke(Stroke::new(1.0_f32, th.border))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(10, 4))
+                    .outer_margin(Margin { left: 0, right: 0, top: 2, bottom: 6 })
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let head = RichText::new(format!("{}  {title}", ic::BOOK_OPEN)).font(theme::medium(13.5)).color(th.accent);
+                        egui::CollapsingHeader::new(head)
+                            .id_salt(("theorie", salt, k, title.as_str()))
+                            .default_open(false)
+                            .show(ui, |ui| render_blocks(ui, body, th, salt * 1000 + k + 1));
+                    });
+            }
+            Block::Fig(name) => figure(ui, name, th),
+            Block::Caption(c) => {
+                text(ui, &format!("*{c}*"), 12.0, th.muted, th);
+                ui.add_space(6.0);
+            }
+            Block::Table(rows) => table(ui, rows, th),
+        }
+    }
+}
+
+/// Formule centrée, mise en page par `math` ; défilement horizontal si elle dépasse.
+fn formula(ui: &mut Ui, tex: &str, th: &theme::Theme) {
+    egui::Frame::new()
+        .fill(th.surface2)
+        .stroke(Stroke::new(1.0_f32, th.border))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+        .outer_margin(Margin { left: 0, right: 0, top: 2, bottom: 8 })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            match math::parse(tex) {
+                Ok(node) => {
+                    let avail = ui.available_width();
+                    let lines = math::layout_lines(&node, 15.0, avail - 4.0, &math::FontMeasure(ui.ctx()));
+                    let w = lines.iter().map(|b| b.w).fold(avail, f32::max);
+                    egui::ScrollArea::horizontal().id_salt(ui.next_auto_id()).auto_shrink([false, true]).show(ui, |ui| {
+                        for (k, b) in lines.iter().enumerate() {
+                            if k > 0 {
+                                ui.add_space(6.0);
+                            }
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(w, b.asc + b.desc + 4.0), egui::Sense::hover());
+                            let x0 = rect.left() + ((avail - b.w) / 2.0).max(0.0);
+                            math::paint(ui.painter(), egui::pos2(x0, rect.top() + 2.0 + b.asc), b, th.text);
+                        }
+                    });
+                }
+                Err(e) => {
+                    ui.label(RichText::new(format!("Formule non reconnue ({e:?})")).color(th.danger).size(12.0));
+                    ui.label(RichText::new(tex).monospace().size(12.0).color(th.text));
+                }
+            }
+        });
+}
+
+fn note(ui: &mut Ui, title: &str, paras: &[String], th: &theme::Theme) {
+    egui::Frame::new()
+        .fill(th.accent_soft)
+        .stroke(Stroke::new(1.0_f32, th.accent))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(12, 8))
+        .outer_margin(Margin { left: 0, right: 0, top: 2, bottom: 8 })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(format!("{}  Notion clé — {title}", ic::PUSH_PIN)).font(theme::semibold(13.5)).color(th.accent));
+            ui.add_space(2.0);
+            for p in paras {
+                for l in p.lines() {
+                    if let Some(b) = l.strip_prefix("- ") {
+                        ui.horizontal_top(|ui| {
+                            ui.label(RichText::new("•").color(th.accent).size(13.0));
+                            text(ui, b, 13.0, th.text, th);
+                        });
+                    } else {
+                        text(ui, l, 13.0, th.text, th);
+                    }
+                }
+                ui.add_space(3.0);
+            }
+        });
+}
+
+fn table(ui: &mut Ui, rows: &[Vec<String>], th: &theme::Theme) {
+    let n = rows.iter().map(|r| r.len()).max().unwrap_or(1).max(1);
+    egui::Frame::new()
+        .stroke(Stroke::new(1.0_f32, th.border))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(4))
+        .outer_margin(Margin { left: 0, right: 0, top: 2, bottom: 8 })
+        .show(ui, |ui| {
+            let w = (ui.available_width() - 4.0) / n as f32;
+            for (r, row) in rows.iter().enumerate() {
+                if r > 0 {
+                    ui.separator();
+                }
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for c in 0..n {
+                        let cell = row.get(c).map(String::as_str).unwrap_or("");
+                        ui.allocate_ui_with_layout(egui::vec2(w - 4.0, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.set_width(w - 8.0);
+                            let s = if r == 0 { format!("**{cell}**") } else { cell.to_string() };
+                            text(ui, &s, 12.5, th.text, th);
+                        });
+                        ui.add_space(4.0);
+                    }
+                });
+            }
+        });
+}
+
+// ------------------------------------------------------------------ figures
+
+fn texture(ctx: &egui::Context, name: &str) -> Option<egui::TextureHandle> {
+    let id = egui::Id::new(("theorie_figure", name));
+    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(t);
+    }
+    let bytes = FIGURES.iter().find(|(n, _)| *n == name)?.1;
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let ci = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let t = ctx.load_texture(name, ci, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    Some(t)
+}
+
+fn zoom_id() -> egui::Id {
+    egui::Id::new("theorie_zoom")
+}
+
+fn figure(ui: &mut Ui, name: &str, th: &theme::Theme) {
+    let Some(t) = texture(ui.ctx(), name) else {
+        ui.label(RichText::new(format!("[figure {name} introuvable]")).color(th.danger));
+        return;
+    };
+    let s = t.size_vec2();
+    egui::Frame::new()
+        .fill(Color32::WHITE)
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::same(4))
+        .outer_margin(Margin { left: 0, right: 0, top: 4, bottom: 2 })
+        .show(ui, |ui| {
+            let w = ui.available_width().min(s.x);
+            let resp = ui
+                .add(egui::Image::new((t.id(), egui::vec2(w, w * s.y / s.x))).sense(egui::Sense::click()))
+                .on_hover_cursor(egui::CursorIcon::ZoomIn)
+                .on_hover_text("Cliquer pour agrandir");
+            if resp.clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(zoom_id(), name.to_string()));
+            }
+        });
+}
+
+fn zoom_window(ctx: &egui::Context, th: &theme::Theme) {
+    let Some(name) = ctx.data(|d| d.get_temp::<String>(zoom_id())) else { return };
+    let Some(t) = texture(ctx, &name) else { return };
+    let screen = ctx.screen_rect();
+    let s = t.size_vec2();
+    let w = (screen.width() * 0.9).min(s.x).min(screen.height() * 0.8 * s.x / s.y);
+    let mut open = true;
+    egui::Window::new(RichText::new(format!("{}  Figure", ic::MAGNIFYING_GLASS_PLUS)).color(th.text))
+        .id(egui::Id::new("theorie_zoom_fenetre"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .frame(egui::Frame::window(&ctx.style()).fill(Color32::WHITE))
+        .show(ctx, |ui| {
+            let r = ui.add(egui::Image::new((t.id(), egui::vec2(w, w * s.y / s.x))).sense(egui::Sense::click()));
+            if r.clicked() {
+                ctx.data_mut(|d| d.remove::<String>(zoom_id()));
+            }
+        });
+    if !open {
+        ctx.data_mut(|d| d.remove::<String>(zoom_id()));
+    }
 }
 
 #[cfg(test)]
@@ -248,13 +341,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn chapters_use_known_markup_and_mention_key_results() {
-        let all: String = CHAPTERS.iter().map(|c| c.2).collect();
-        for k in ["(K + λ K_G) φ = 0", "(K − ω² M) φ = 0", "ω² = ω0² (1 − P / P_cr)", "M_cr = (2π / L)", "f⁰"] {
-            assert!(all.contains(k), "{k}");
+    fn figures_decode() {
+        for (n, bytes) in FIGURES {
+            let img = image::load_from_memory(bytes).unwrap_or_else(|_| panic!("{n}"));
+            assert!(img.width() > 300, "{n}");
         }
-        for (_, _, t) in CHAPTERS {
-            assert!(t.starts_with("## "), "chaque chapitre commence par un titre");
-        }
+    }
+
+    #[test]
+    fn every_chapter_parses_to_blocks() {
+        assert_eq!(chapters().len(), notice::CHAPTER_BOUNDS.len());
+        // l'Index ne compte que deux titres et deux tableaux : seuil bas volontaire
+        assert!(chapters().iter().all(|c| c.len() >= 4));
+    }
+
+    #[test]
+    fn inline_bold_italic_code_and_escaped_star() {
+        let th = theme::theme(false);
+        let job = rich("a **b** *c* `d` \\*e", 13.0, th.text, &th);
+        assert_eq!(job.text, "a b c d *e");
+        assert_eq!(job.sections.len(), 5);
+    }
+
+    #[test]
+    fn modifier_letters_missing_from_fonts_become_small_raised_letters() {
+        let th = theme::theme(false);
+        let job = rich("Kᵀ k", 13.0, th.text, &th);
+        assert_eq!(job.text, "KT k");
+        let sup = &job.sections[1];
+        assert!(sup.format.font_id.size < 13.0);
+        assert_eq!(sup.format.valign, egui::Align::TOP);
     }
 }

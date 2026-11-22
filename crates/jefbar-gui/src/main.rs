@@ -8,6 +8,8 @@ mod help;
 mod jobs;
 mod shell;
 mod theme;
+mod math;
+mod notice;
 mod theory;
 mod ui;
 mod view3d;
