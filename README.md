@@ -6,7 +6,7 @@ Calcul de structures à poutres droites en 3D par la méthode des déplacements.
 - **Instabilité** : charges critiques et modes de **flambement** et de **déversement**, critère statique (partie « instabilités élastiques ») ;
 - **Dynamique** : fréquences et modes propres à vide, puis sous une fraction de la charge critique, et courbe f(P) qui relie vibrations et instabilité (critère dynamique).
 
-Les exemples intégrés reprennent les 4 essais du TP instabilités, et une page *Théorie* rappelle le formalisme.
+Les exemples intégrés reprennent les 4 essais du TP instabilités. La page *Théorie* affiche directement les parties théorie et exemples résolus de [NOTICE.md](NOTICE.md), formules mises en page comprises : la notice est la source unique.
 
 Le logiciel ne calcule **pas les contraintes** : les étudiants les déduisent des efforts intérieurs.
 
@@ -15,9 +15,9 @@ Le logiciel ne calcule **pas les contraintes** : les étudiants les déduisent d
 
 ## Windows : compiler l'exe et le déployer
 
-Le script **`build_exe.bat`** a la même organisation et les mêmes numéros d'options que celui d'Instab et d'Extensometrie, mais il installe Rust au lieu de Python.
+Le script **`construire_windows.bat`** a la même organisation et les mêmes numéros d'options que celui d'Instab et d'Extensometrie, mais il installe Rust au lieu de Python.
 
-1. Sur un PC Windows **connecté à internet** : télécharger l'archive du dépôt GitLab, la décompresser, puis double-cliquer sur `build_exe.bat`.
+1. Sur un PC Windows **connecté à internet** : télécharger l'archive du dépôt GitLab, la décompresser, puis double-cliquer sur `construire_windows.bat`.
 2. **Au premier lancement**, le script installe Rust **dans le dossier** (sous-dossiers `outils\rustup` et `outils\cargo`), sans rien toucher d'autre sur le PC. Il utilise la chaîne GNU autonome, qui ne demande ni Visual Studio ni droits administrateur.
 3. Choisir **3** dans le menu. Les tests automatiques passent d'abord ; si l'un échoue, la compilation est annulée. La première compilation prend plusieurs minutes (téléchargement des bibliothèques). Le script produit `dist\JEFBAR_NG.exe`.
 4. Copier `dist\JEFBAR_NG.exe` seul sur les postes de TP : Rust et internet y sont inutiles.
@@ -35,16 +35,16 @@ Si la compilation échoue avec la chaîne GNU (bibliothèque C manquante, par ex
 
 ## Sur Mac : application et tests
 
-- `bash lancer_mac.command`, ou double-clic dans le Finder : construit `dist/JEFBAR_NG.app` puis la lance. Le premier lancement installe Rust (rustup, dans `~/.cargo`) et, s'ils manquent, les outils Apple (`xcode-select --install`). Les fichiers de compilation vont dans `~/Library/Caches/jefbar-ng-build`.
-- `bash lancer_mac.command --tests` : tests automatiques.
-- `bash lancer_mac.command --universel` : application universelle (Apple Silicon + Intel), à copier sur n'importe quel Mac.
+- `bash construire_mac.command`, ou double-clic dans le Finder : construit `dist/JEFBAR_NG.app` puis la lance. Le premier lancement installe Rust (rustup, dans `~/.cargo`) et, s'ils manquent, les outils Apple (`xcode-select --install`). Les fichiers de compilation vont dans `~/Library/Caches/jefbar-ng-build`.
+- `bash construire_mac.command --tests` : tests automatiques.
+- `bash construire_mac.command --universel` : application universelle (Apple Silicon + Intel), à copier sur n'importe quel Mac.
 - Le journal de la dernière construction est `dist/construction_mac.log`.
 
 Sans signature Apple Developer, au premier lancement sur un autre Mac : clic droit sur l'app, *Ouvrir*, puis confirmer. Ou bien, dans le Terminal : `xattr -dr com.apple.quarantine dist/JEFBAR_NG.app`.
 
 ## Linux : compilation croisée de l'exe Windows
 
-`tools/build_exe_linux.sh` produit `dist/JEFBAR_NG.exe` depuis Linux (prérequis en tête du script : MinGW et la cible `x86_64-pc-windows-gnu`).
+`tools/construire_windows_depuis_linux.sh` produit `dist/JEFBAR_NG.exe` depuis Linux (prérequis en tête du script : MinGW et la cible `x86_64-pc-windows-gnu`).
 
 ## Options de l'exécutable
 
@@ -80,13 +80,15 @@ Sans signature Apple Developer, au premier lancement sur un autre Mac : clic dro
 
 ```
 JEFBAR_NG/
-├── build_exe.bat               Windows : installe Rust dans outils\, lance, compile dist\JEFBAR_NG.exe, tests
-├── lancer_mac.command          Mac : construit et lance dist/JEFBAR_NG.app, tests
+├── construire_windows.bat      Windows : installe Rust dans outils\, lance, compile dist\JEFBAR_NG.exe, tests
+├── construire_mac.command      Mac : construit et lance dist/JEFBAR_NG.app, tests
 ├── README.md                   ce fichier
-├── NOTICE.md                   notice d'utilisation et théorie
+├── NOTICE.md                   notice d'utilisation et théorie (source unique de la page Théorie)
+├── docs/figures/               figures SVG de la notice
 ├── exemples/                   structures prêtes à ouvrir (.jfb), dont CONFIGURATION_TP
 ├── captures/                   copies d'écran
-├── tools/                      compilation croisée Linux, icône, préparation des polices
+├── tools/                      compilation croisée Linux, icône, préparation des polices ;
+│                               figures_notice/ : scripts des figures (SVG de la notice, PNG du logiciel)
 ├── Cargo.toml                  espace de travail Rust (version de l'application)
 ├── crates/jefbar-core/         moteur de calcul (bibliothèque, sans interface)
 │   ├── src/model.rs            données : nœuds, poutres, sections, liaisons, charges
@@ -103,7 +105,9 @@ JEFBAR_NG/
 ├── crates/jefbar-gui/          interface graphique (egui 0.31, polices Inter et JetBrains Mono, icônes Phosphor)
 │   ├── src/shell.rs            en-tête, navigation, panneaux
 │   ├── src/editor.rs           panneaux de saisie et de résultats (statique, instabilité, dynamique)
-│   ├── src/theory.rs           page Théorie
+│   ├── src/notice.rs           NOTICE.md intégrée à la compilation, découpée en chapitres et analysée
+│   ├── src/math.rs             mise en page des formules LaTeX de la notice (fractions, matrices, indices…)
+│   ├── src/theory.rs           page Théorie : rendu de la notice, figures (assets/figures/*.png)
 │   ├── src/jobs.rs             calculs en arrière-plan
 │   └── src/view3d.rs           vue 3D, modes animés et nervures de torsion
 └── dist/, build/, outils/      produits par les scripts, non versionnés
@@ -113,7 +117,7 @@ Pour le développement : `cargo run -p jefbar-gui` (interface ; `JEFBAR_PANNEAU=
 
 ## Vérification
 
-Le moteur est développé en TDD : 65 tests pour le moteur et 11 pour l'interface (`cargo test --workspace`, ou option 5). Ils couvrent :
+Le moteur est développé en TDD : 65 tests pour le moteur et 50 pour l'interface (`cargo test --workspace`, ou option 5). Ils couvrent :
 
 - **Console** : flèche PL³/3EJ, rotation, réactions, efforts ; torsion CL/GI ; traction NL/ES.
 - **Poutre sur appuis simples** sous charge uniforme : 5qL⁴/384EJ, qL²/8, extremum de Mf3 à mi-travée.
@@ -123,6 +127,7 @@ Le moteur est développé en TDD : 65 tests pour le moteur et 11 pour l'interfac
 - **Poids propre** dans ses trois cas ; **équilibre global** d'un portique 3D quelconque.
 - **Invariance par discrétisation** : la solution reste exacte.
 - **Non-régression** : le portique `CONFIGURATION_TP` redonne les déplacements, réactions et efforts du rapport de JEFBAR 09 à 4 chiffres près, efforts intérieurs au signe près (changement de convention).
+- **Page Théorie** : chaque chapitre est retrouvé dans NOTICE.md, toutes les formules de la notice sont reconnues, chaque figure citée est intégrée ; mise en page des formules (fractions, indices, matrices, délimiteurs, coupure des formules larges).
 - **Flambement** : les quatre cas d'Euler (π²EJ/L², π²EJ/4L², 20,19 EJ/L², 4π²EJ/L², à moins de 0,03 %), mode en demi-sinusoïde, portique à nœuds déplaçables, rotules par ddl internes.
 - **Déversement** d'une lame : moment uniforme sur appuis à fourche (π/L)√(EJz GJt) et extrémités bloquées (2π/L)√(EJz GJt), charge centrée 16,94 √(EJz GJt)/L², console de Prandtl–Michell 4,013 √(EJz GJt)/L² ; indépendance au signe de la charge ; pas d'instabilité en traction pure.
 - **Vibrations** : masses de corps rigide de la matrice de masse, fréquences de la poutre bi-articulée dans les deux plans, g selon l'unité de longueur, erreurs (pas de masse, unité inconnue, charge au-delà de la critique).
@@ -132,6 +137,11 @@ Le moteur est développé en TDD : 65 tests pour le moteur et 11 pour l'interfac
 - **Défauts corrigés en 1.1.0** (`tests/regressions.rs`) : voir ci-dessous.
 
 ## Historique
+
+**En cours (22/11/2026)**
+- Scripts renommés pour dire leur rôle et leur système : `construire_windows.bat` (anciennement `build_exe.bat`), `construire_mac.command` (anciennement `lancer_mac.command`), `tools/construire_windows_depuis_linux.sh` (anciennement `tools/build_exe_linux.sh`). Même renommage dans Instab.
+- Notice réécrite pour être pédagogique : schémas, encadrés « Approfondir » et « Notion clé », démarche complète de l'équilibre déformé à (K + λK_G)φ = 0, exemples résolus à la main (poutre hyperstatique, flambement à 1 et 2 éléments).
+- La page *Théorie* affiche directement NOTICE.md (intégrée à la compilation) ; formules LaTeX mises en page.
 
 **1.2.0 (20/11/2026)**
 - **Déversement** : rigidité géométrique complète, avec le couplage flexion latérale – torsion par les moments fléchissants, intégrée par quadrature de Gauss. Le flambement par flexion est inchangé.
@@ -163,7 +173,7 @@ Le moteur est développé en TDD : 65 tests pour le moteur et 11 pour l'interfac
 - **Format des ddl internes de JEFBAR 09** : il est déduit de la taille des enregistrements mais n'a pas pu être vérifié, faute de fichier `.FOR` qui en contienne. Après l'import d'une structure avec articulations internes, contrôlez la colonne « ddl int. ».
 - **Instabilité** : section bisymétrique (centre de torsion en G), gauchissement libre (sections pleines, lames), charges appliquées au centre de gravité. L'effet de la hauteur du point d'application sur le déversement n'est pas représenté, et le couplage par le moment de torsion (instabilité de Greenhill) est négligé. Matériau élastique, structure parfaite, charges conservatives (pas de flottement).
 - **Vibrations** : inertie de rotation des sections négligée en flexion ; pas d'amortissement ; masses ponctuelles non prévues (ajouter une poutre ou augmenter ρg).
-- **Icône de l'exe Windows** : avec la chaîne GNU de `build_exe.bat`, l'icône du fichier `.exe` n'est intégrée que si `windres` est disponible (la fenêtre a toujours son icône).
+- **Icône de l'exe Windows** : avec la chaîne GNU de `construire_windows.bat`, l'icône du fichier `.exe` n'est intégrée que si `windres` est disponible (la fenêtre a toujours son icône).
 
 ## Licences tierces
 

@@ -1,4 +1,4 @@
-# Outils et fichiers de compilation (recréés par build_exe.bat / lancer_mac.command)
+# Outils et fichiers de compilation (recréés par construire_windows.bat / construire_mac.command)
 outils/
 build/
 build-win/

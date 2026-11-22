@@ -1,9 +1,9 @@
 #!/bin/bash
 # JEFBAR NG sur Mac.
-#   bash lancer_mac.command               -> construit dist/JEFBAR_NG.app (si besoin) et la lance
-#   bash lancer_mac.command --tests       -> tests automatiques
-#   bash lancer_mac.command --universel   -> dist/JEFBAR_NG.app universelle (Apple Silicon + Intel)
-# Même rôle que lancer_mac.command d'Instab et d'Extensometrie ; un double-clic dans le
+#   bash construire_mac.command           -> construit dist/JEFBAR_NG.app (si besoin) et la lance
+#   bash construire_mac.command --tests   -> tests automatiques
+#   bash construire_mac.command --universel -> dist/JEFBAR_NG.app universelle (Apple Silicon + Intel)
+# Même nom que construire_mac.command d'Instab (et d'Extensometrie) ; un double-clic dans le
 # Finder équivaut à la première ligne. Premier lancement : installe Rust (rustup, dans
 # ~/.cargo) et demande les outils Apple (xcode-select) s'ils manquent.
 APP="JEFBAR_NG"
