@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# construire_windows_depuis_linux.sh : compilation croisée Linux -> Windows 64 bits : produit dist/JEFBAR_NG.exe.
+# build_windows_from_linux.sh : compilation croisée Linux -> Windows 64 bits : produit dist/JEFBAR_NG.exe.
 # Prérequis (une fois) :
 #   sudo apt install gcc-mingw-w64-x86-64
 #   rustup target add x86_64-pc-windows-gnu

@@ -6,7 +6,7 @@ rem ======================= PROPRE A L'APPLICATION =========================
 set "APP=JEFBAR_NG"
 set "APP_TITRE=JEFBAR NG - hyperstaticite d'un portique (TP GMtc2)"
 rem =========================================================================
-rem  Meme organisation et memes numeros d'options que construire_windows.bat d'Instab
+rem  Meme organisation et memes numeros d'options que build_windows.bat d'Instab
 rem  et d'Extensometrie, pour une application Rust (pas de Python ici).
 rem
 rem  Double-clic, sur un PC Windows CONNECTE A INTERNET :

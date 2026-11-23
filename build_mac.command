@@ -1,9 +1,10 @@
 #!/bin/bash
 # JEFBAR NG sur Mac.
-#   bash construire_mac.command           -> construit dist/JEFBAR_NG.app (si besoin) et la lance
-#   bash construire_mac.command --tests   -> tests automatiques
-#   bash construire_mac.command --universel -> dist/JEFBAR_NG.app universelle (Apple Silicon + Intel)
-# Même nom que construire_mac.command d'Instab (et d'Extensometrie) ; un double-clic dans le
+#   bash build_mac.command           -> construit dist/JEFBAR_NG.app (si besoin) et la lance
+#   bash build_mac.command --tests   -> tests automatiques
+#   bash build_mac.command --universel -> dist/JEFBAR_NG.app universelle (Apple Silicon + Intel)
+# Pendant Mac de build_windows.bat (dans Instab, le script Mac ne compile pas :
+# run_simulation_mac.command lance la simulation). Un double-clic dans le
 # Finder équivaut à la première ligne. Premier lancement : installe Rust (rustup, dans
 # ~/.cargo) et demande les outils Apple (xcode-select) s'ils manquent.
 APP="JEFBAR_NG"

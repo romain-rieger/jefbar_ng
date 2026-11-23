@@ -15,9 +15,9 @@ Le logiciel ne calcule **pas les contraintes** : les étudiants les déduisent d
 
 ## Windows : compiler l'exe et le déployer
 
-Le script **`construire_windows.bat`** a la même organisation et les mêmes numéros d'options que celui d'Instab et d'Extensometrie, mais il installe Rust au lieu de Python.
+Le script **`build_windows.bat`** a la même organisation et les mêmes numéros d'options que celui d'Instab et d'Extensometrie, mais il installe Rust au lieu de Python.
 
-1. Sur un PC Windows **connecté à internet** : télécharger l'archive du dépôt GitLab, la décompresser, puis double-cliquer sur `construire_windows.bat`.
+1. Sur un PC Windows **connecté à internet** : télécharger l'archive du dépôt GitLab, la décompresser, puis double-cliquer sur `build_windows.bat`.
 2. **Au premier lancement**, le script installe Rust **dans le dossier** (sous-dossiers `outils\rustup` et `outils\cargo`), sans rien toucher d'autre sur le PC. Il utilise la chaîne GNU autonome, qui ne demande ni Visual Studio ni droits administrateur.
 3. Choisir **3** dans le menu. Les tests automatiques passent d'abord ; si l'un échoue, la compilation est annulée. La première compilation prend plusieurs minutes (téléchargement des bibliothèques). Le script produit `dist\JEFBAR_NG.exe`.
 4. Copier `dist\JEFBAR_NG.exe` seul sur les postes de TP : Rust et internet y sont inutiles.
@@ -35,16 +35,16 @@ Si la compilation échoue avec la chaîne GNU (bibliothèque C manquante, par ex
 
 ## Sur Mac : application et tests
 
-- `bash construire_mac.command`, ou double-clic dans le Finder : construit `dist/JEFBAR_NG.app` puis la lance. Le premier lancement installe Rust (rustup, dans `~/.cargo`) et, s'ils manquent, les outils Apple (`xcode-select --install`). Les fichiers de compilation vont dans `~/Library/Caches/jefbar-ng-build`.
-- `bash construire_mac.command --tests` : tests automatiques.
-- `bash construire_mac.command --universel` : application universelle (Apple Silicon + Intel), à copier sur n'importe quel Mac.
+- `bash build_mac.command`, ou double-clic dans le Finder : construit `dist/JEFBAR_NG.app` puis la lance. Le premier lancement installe Rust (rustup, dans `~/.cargo`) et, s'ils manquent, les outils Apple (`xcode-select --install`). Les fichiers de compilation vont dans `~/Library/Caches/jefbar-ng-build`.
+- `bash build_mac.command --tests` : tests automatiques.
+- `bash build_mac.command --universel` : application universelle (Apple Silicon + Intel), à copier sur n'importe quel Mac.
 - Le journal de la dernière construction est `dist/construction_mac.log`.
 
 Sans signature Apple Developer, au premier lancement sur un autre Mac : clic droit sur l'app, *Ouvrir*, puis confirmer. Ou bien, dans le Terminal : `xattr -dr com.apple.quarantine dist/JEFBAR_NG.app`.
 
 ## Linux : compilation croisée de l'exe Windows
 
-`tools/construire_windows_depuis_linux.sh` produit `dist/JEFBAR_NG.exe` depuis Linux (prérequis en tête du script : MinGW et la cible `x86_64-pc-windows-gnu`).
+`tools/build_windows_from_linux.sh` produit `dist/JEFBAR_NG.exe` depuis Linux (prérequis en tête du script : MinGW et la cible `x86_64-pc-windows-gnu`).
 
 ## Options de l'exécutable
 
@@ -80,8 +80,8 @@ Sans signature Apple Developer, au premier lancement sur un autre Mac : clic dro
 
 ```
 JEFBAR_NG/
-├── construire_windows.bat      Windows : installe Rust dans outils\, lance, compile dist\JEFBAR_NG.exe, tests
-├── construire_mac.command      Mac : construit et lance dist/JEFBAR_NG.app, tests
+├── build_windows.bat           Windows : installe Rust dans outils\, lance, compile dist\JEFBAR_NG.exe, tests
+├── build_mac.command           Mac : construit et lance dist/JEFBAR_NG.app, tests
 ├── README.md                   ce fichier
 ├── NOTICE.md                   notice d'utilisation et théorie (source unique de la page Théorie)
 ├── docs/figures/               figures SVG de la notice
@@ -139,7 +139,7 @@ Le moteur est développé en TDD : 65 tests pour le moteur et 50 pour l'interfac
 ## Historique
 
 **En cours (22/11/2026)**
-- Scripts renommés pour dire leur rôle et leur système : `construire_windows.bat` (anciennement `build_exe.bat`), `construire_mac.command` (anciennement `lancer_mac.command`), `tools/construire_windows_depuis_linux.sh` (anciennement `tools/build_exe_linux.sh`). Même renommage dans Instab.
+- Scripts renommés pour dire leur rôle et leur système : `build_windows.bat` (anciennement `build_exe.bat`), `build_mac.command` (anciennement `lancer_mac.command`), `tools/build_windows_from_linux.sh` (anciennement `tools/build_exe_linux.sh`) : « build » pour tout script qui compile. Dans Instab : `build_windows.bat` et `run_simulation_mac.command`, qui lance la simulation sans rien compiler.
 - Notice réécrite pour être pédagogique : schémas, encadrés « Approfondir » et « Notion clé », démarche complète de l'équilibre déformé à (K + λK_G)φ = 0, exemples résolus à la main (poutre hyperstatique, flambement à 1 et 2 éléments).
 - La page *Théorie* affiche directement NOTICE.md (intégrée à la compilation) ; formules LaTeX mises en page.
 
@@ -173,7 +173,7 @@ Le moteur est développé en TDD : 65 tests pour le moteur et 50 pour l'interfac
 - **Format des ddl internes de JEFBAR 09** : il est déduit de la taille des enregistrements mais n'a pas pu être vérifié, faute de fichier `.FOR` qui en contienne. Après l'import d'une structure avec articulations internes, contrôlez la colonne « ddl int. ».
 - **Instabilité** : section bisymétrique (centre de torsion en G), gauchissement libre (sections pleines, lames), charges appliquées au centre de gravité. L'effet de la hauteur du point d'application sur le déversement n'est pas représenté, et le couplage par le moment de torsion (instabilité de Greenhill) est négligé. Matériau élastique, structure parfaite, charges conservatives (pas de flottement).
 - **Vibrations** : inertie de rotation des sections négligée en flexion ; pas d'amortissement ; masses ponctuelles non prévues (ajouter une poutre ou augmenter ρg).
-- **Icône de l'exe Windows** : avec la chaîne GNU de `construire_windows.bat`, l'icône du fichier `.exe` n'est intégrée que si `windres` est disponible (la fenêtre a toujours son icône).
+- **Icône de l'exe Windows** : avec la chaîne GNU de `build_windows.bat`, l'icône du fichier `.exe` n'est intégrée que si `windres` est disponible (la fenêtre a toujours son icône).
 
 ## Licences tierces
 
