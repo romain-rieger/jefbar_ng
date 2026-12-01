@@ -60,7 +60,7 @@ fn alerte(msg: &str) {
 
 use eframe::{egui_wgpu, wgpu};
 
-const BACKENDS: wgpu::Backends = wgpu::Backends::DX12.union(wgpu::Backends::VULKAN).union(wgpu::Backends::GL);
+const BACKENDS: wgpu::Backends = wgpu::Backends::DX12.union(wgpu::Backends::METAL).union(wgpu::Backends::VULKAN).union(wgpu::Backends::GL);
 
 fn decrire(i: &wgpu::AdapterInfo) -> String {
     format!("{} [{:?}, {:?}, pilote {} {}]", i.name, i.backend, i.device_type, i.driver, i.driver_info)
@@ -90,7 +90,7 @@ fn config_wgpu() -> egui_wgpu::WgpuConfiguration {
                 wgpu::DeviceType::Cpu => 4,
             };
             let b = match i.backend {
-                wgpu::Backend::Dx12 => 0,
+                wgpu::Backend::Dx12 | wgpu::Backend::Metal => 0,
                 wgpu::Backend::Vulkan => 1,
                 _ => 2,
             };
@@ -157,7 +157,7 @@ fn main() -> eframe::Result {
 
     let res = lancer(opengl, file);
     if let Err(e) = &res {
-        let rendu = if opengl { "OpenGL" } else { "wgpu (DirectX 12 / Vulkan)" };
+        let rendu = if opengl { "OpenGL" } else { "wgpu (DirectX 12 / Metal / Vulkan)" };
         let path = journal(&format!(
             "Échec du démarrage avec le rendu {rendu} : {e}\nCartes graphiques vues par wgpu :\n{}",
             adaptateurs_disponibles()
