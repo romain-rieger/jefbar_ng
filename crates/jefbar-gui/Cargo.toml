@@ -3,6 +3,8 @@ name = "jefbar-gui"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
 description = "JEFBAR NG — interface graphique"
 
 [[bin]]
@@ -12,8 +14,11 @@ path = "src/main.rs"
 [dependencies]
 jefbar-core = { path = "../jefbar-core" }
 eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow", "wgpu", "persistence", "accesskit", "x11", "wayland"] }
-egui_extras = "=0.31.1"
 egui-phosphor = "=0.9.0"
+# eframe 0.31 compile wgpu sans DirectX 12 sous Windows (Vulkan + OpenGL
+# seulement) : sur les PC de TP sans pilote Vulkan/OpenGL, aucune carte n'etait
+# trouvee. dx12 ajoute DirectX 12, toujours disponible (au pire rendu logiciel WARP).
+wgpu = { version = "24", default-features = false, features = ["dx12", "wgsl"] }
 rfd = "0.15"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }

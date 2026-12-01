@@ -3,6 +3,8 @@ name = "jefbar-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
 description = "Moteur de calcul de structures à poutres (méthode des déplacements) — JEFBAR NG"
 
 [dependencies]

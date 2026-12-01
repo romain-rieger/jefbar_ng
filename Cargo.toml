@@ -16,8 +16,14 @@ codegen-units = 4
 strip = true
 panic = "abort"
 
+# Pas d'infos de debogage en dev/test : avec la pile graphique (wgpu, naga,
+# egui), debuginfo=2 represente plusieurs Go dans build\debug (disque plein
+# sur les PC de TP). Pas de cache incremental non plus, pour la meme raison.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.dev]
 opt-level = 1
+debug = false
+incremental = false
