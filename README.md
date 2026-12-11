@@ -13,6 +13,26 @@ Le logiciel ne calcule **pas les contraintes** : les étudiants les déduisent d
 - **Notice d'utilisation et théorie** : [NOTICE.md](NOTICE.md).
 - **Exécutables** : `dist\JEFBAR_NG.exe` (Windows 10/11 64 bits, portable, sans installation ni droits administrateur) et `dist/JEFBAR_NG.app` (macOS 11 ou plus récent). Le dossier `dist/` n'est pas versionné : les exécutables sont joints aux *Releases* du projet GitLab, ou se régénèrent comme ci-dessous.
 
+## Interface utilisateur
+
+La fenêtre comporte trois zones :
+
+- **barre de gauche** : pages du logiciel (Modèle, Nœuds, Poutres, Charges, Statique, Instabilité, Dynamique, Rapport, Théorie) ;
+- **panneau central** : saisie des données ou résultats de la page choisie ;
+- **vue 3D** : structure, charges, liaisons, déformée ou mode, avec le choix du plan de vue (XY, XZ, YZ, 3D) et des éléments affichés.
+
+![Page Instabilité, flambement encastré-encastré, mode 2](captures/instabilite_flambement_EE_mode2.png)
+
+*Page Instabilité, exemple `TP_flambement_EE` (poteau encastré-encastré, déplacement axial libre en tête). Le mode 2 est sélectionné : λ2 = 1205, soit environ 2,05 λ1 (λ1 = 589). La barre colorée de chaque mode donne la répartition de l'énergie de déformation, ici en flexion pure.*
+
+![Page Dynamique, flambement encastré-encastré](captures/dynamique_flambement_EE.png)
+
+*Page Dynamique, même exemple : 6 modes de vibration à vide (f1 = 59,83 Hz) ; le bouton « Sous P = 0,50 P_cr » affiche les modes sous charge (f1 = 42,66 Hz).*
+
+![Page Statique, portique du TP, thème sombre](captures/interface_sombre.png)
+
+*Page Statique, exemple `CONFIGURATION_TP` (portique du TP hyperstaticité), thème sombre : déformée amplifiée, déplacements des nœuds, réactions de liaison et contrôle de l'équilibre global.*
+
 ## Windows : compiler l'exe et le déployer
 
 Le script **`build_windows.bat`** a la même organisation et les mêmes numéros d'options que celui d'Instab et d'Extensometrie, mais il installe Rust au lieu de Python.
@@ -86,7 +106,7 @@ JEFBAR_NG/
 ├── NOTICE.md                   notice d'utilisation et théorie (source unique de la page Théorie)
 ├── docs/figures/               figures SVG de la notice
 ├── exemples/                   structures prêtes à ouvrir (.jfb), dont CONFIGURATION_TP
-├── captures/                   copies d'écran
+├── captures/                   copies d'écran (section « Interface utilisateur »)
 ├── tools/                      compilation croisée Linux, icône, préparation des polices ;
 │                               figures_notice/ : scripts des figures (SVG de la notice, PNG du logiciel)
 ├── Cargo.toml                  espace de travail Rust (version de l'application)
