@@ -21,6 +21,10 @@ La fenêtre comporte trois zones :
 - **panneau central** : saisie des données ou résultats de la page choisie ;
 - **vue 3D** : structure, charges, liaisons, déformée ou mode, avec le choix du plan de vue (XY, XZ, YZ, 3D) et des éléments affichés.
 
+![Page Statique, portique du TP, thème sombre](captures/interface_sombre.png)
+
+*Page Statique, exemple `CONFIGURATION_TP` (portique du TP hyperstaticité), thème sombre : déformée amplifiée, déplacements des nœuds, réactions de liaison et contrôle de l'équilibre global.*
+
 ![Page Instabilité, flambement encastré-encastré, mode 2](captures/instabilite_flambement_EE_mode2.png)
 
 *Page Instabilité, exemple `TP_flambement_EE` (poteau encastré-encastré, déplacement axial libre en tête). Le mode 2 est sélectionné : λ2 = 1205, soit environ 2,05 λ1 (λ1 = 589). La barre colorée de chaque mode donne la répartition de l'énergie de déformation, ici en flexion pure.*
@@ -28,10 +32,6 @@ La fenêtre comporte trois zones :
 ![Page Dynamique, flambement encastré-encastré](captures/dynamique_flambement_EE.png)
 
 *Page Dynamique, même exemple : 6 modes de vibration à vide (f1 = 59,83 Hz) ; le bouton « Sous P = 0,50 P_cr » affiche les modes sous charge (f1 = 42,66 Hz).*
-
-![Page Statique, portique du TP, thème sombre](captures/interface_sombre.png)
-
-*Page Statique, exemple `CONFIGURATION_TP` (portique du TP hyperstaticité), thème sombre : déformée amplifiée, déplacements des nœuds, réactions de liaison et contrôle de l'équilibre global.*
 
 ## Windows : compiler l'exe et le déployer
 
