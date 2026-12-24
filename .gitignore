@@ -3,7 +3,7 @@ outils/
 build/
 build-win/
 target/
-# Exécutables compilés : à joindre aux « Releases » GitLab plutôt qu'au dépôt
+# Exécutables compilés : à joindre aux « Releases » GitHub plutôt qu'au dépôt
 dist/
 # Ancienne organisation (avant le 20/11/2026) et divers
 bin/

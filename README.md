@@ -11,7 +11,7 @@ Les exemples intégrés reprennent les 4 essais du TP instabilités. La page *Th
 Le logiciel ne calcule **pas les contraintes** : les étudiants les déduisent des efforts intérieurs.
 
 - **Notice d'utilisation et théorie** : [NOTICE.md](NOTICE.md).
-- **Exécutables** : `dist\JEFBAR_NG.exe` (Windows 10/11 64 bits, portable, sans installation ni droits administrateur) et `dist/JEFBAR_NG.app` (macOS 11 ou plus récent). Le dossier `dist/` n'est pas versionné : les exécutables sont joints aux *Releases* du projet GitLab, ou se régénèrent comme ci-dessous.
+- **Exécutables** : `dist\JEFBAR_NG.exe` (Windows 10/11 64 bits, portable, sans installation ni droits administrateur) et `dist/JEFBAR_NG.app` (macOS 11 ou plus récent). Le dossier `dist/` n'est pas versionné : les exécutables sont joints aux [*Releases* du projet](https://github.com/romain-rieger/jefbar_ng/releases), ou se régénèrent comme ci-dessous.
 
 ## Interface utilisateur
 
@@ -37,7 +37,7 @@ La fenêtre comporte trois zones :
 
 Le script **`build_windows.bat`** a la même organisation et les mêmes numéros d'options que celui d'Instab et d'Extensometrie, mais il installe Rust au lieu de Python.
 
-1. Sur un PC Windows **connecté à internet** : télécharger l'archive du dépôt GitLab, la décompresser, puis double-cliquer sur `build_windows.bat`.
+1. Sur un PC Windows **connecté à internet** : télécharger l'archive du dépôt (https://github.com/romain-rieger/jefbar_ng : bouton « Code », puis « Download ZIP »), la décompresser, puis double-cliquer sur `build_windows.bat`.
 2. **Au premier lancement**, le script installe Rust **dans le dossier** (sous-dossiers `outils\rustup` et `outils\cargo`), sans rien toucher d'autre sur le PC. Il utilise la chaîne GNU autonome, qui ne demande ni Visual Studio ni droits administrateur.
 3. Choisir **3** dans le menu. Les tests automatiques passent d'abord ; si l'un échoue, la compilation est annulée. La première compilation prend plusieurs minutes (téléchargement des bibliothèques). Le script produit `dist\JEFBAR_NG.exe`.
 4. Copier `dist\JEFBAR_NG.exe` seul sur les postes de TP : Rust et internet y sont inutiles.
